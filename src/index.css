@@ -1,0 +1,340 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Fraunces", Georgia, Cambria, "Times New Roman", serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+
+  --color-paper: #faf7f2;
+  --color-paper-strong: #f2ece1;
+  --color-surface: #ffffff;
+  --color-ink: #182230;
+  --color-ink-muted: #4a5568;
+  --color-burgundy: #8b2635;
+  --color-burgundy-dark: #6c1c28;
+  --color-burgundy-soft: #f9ecee;
+  --color-sage: #2d6a4f;
+  --color-sage-dark: #1f4f3a;
+  --color-sage-soft: #e7f3ec;
+  --color-amber-demo: #b45309;
+  --color-amber-soft: #fef3c7;
+  --color-amber-border: #d97706;
+  --color-line: #dfd6c7;
+}
+
+@layer base {
+  html {
+    background-color: var(--color-paper);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+    scroll-padding-top: 5.5rem;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+  }
+
+  body {
+    margin: 0;
+    min-block-size: 100dvh;
+    background-color: var(--color-paper);
+    color: var(--color-ink);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-display);
+    letter-spacing: -0.015em;
+    color: var(--color-ink);
+  }
+
+  :where(a:any-link, button, input, select, textarea, summary, [tabindex="0"]):focus-visible {
+    outline: 3px solid var(--color-burgundy);
+    outline-offset: 2px;
+  }
+}
+
+/* Visually hidden utility (Modern Web Guidance) */
+.visually-hidden:where(:not(:focus-within, :active)) {
+  position: absolute !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  inline-size: 1px !important;
+  block-size: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
+}
+
+.skip-link:focus-visible {
+  position: fixed;
+  inset-block-start: 0.75rem;
+  inset-inline-start: 0.75rem;
+  z-index: 100;
+  padding: 0.65rem 1rem;
+  border-radius: 0.5rem;
+  background-color: var(--color-ink);
+  color: var(--color-paper);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+/* Native <details> / <summary> accordion styling (Modern Web Guidance) */
+details.reading-summary > summary {
+  list-style: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  cursor: pointer;
+  user-select: none;
+}
+
+details.reading-summary > summary::-webkit-details-marker {
+  display: none;
+}
+
+details.reading-summary > summary .summary-chevron {
+  inline-size: 1rem;
+  block-size: 1rem;
+  flex-shrink: 0;
+  transform: rotate(-90deg);
+}
+
+details.reading-summary[open] > summary .summary-chevron {
+  transform: rotate(0deg);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  details.reading-summary > summary .summary-chevron {
+    transition: transform 0.2s ease;
+  }
+}
+
+details.reading-summary::details-content {
+  interpolate-size: allow-keywords;
+  overflow: clip;
+  contain: layout;
+}
+
+details.reading-summary:not([open])::details-content {
+  block-size: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  details.reading-summary::details-content {
+    transition: block-size, content-visibility, display;
+    transition-duration: 0.26s;
+    transition-timing-function: ease-in-out;
+    transition-behavior: allow-discrete;
+  }
+}
+
+/* Native <dialog> modal scroll containment (Modern Web Guidance) */
+dialog.app-dialog {
+  padding: 0;
+  border: 1px solid var(--color-line);
+  border-radius: 1rem;
+  background-color: var(--color-surface);
+  color: var(--color-ink);
+  inline-size: min(92dvw, 40rem);
+  max-block-size: min(90dvh, 48rem);
+  margin: auto;
+  box-shadow: 0 24px 60px rgba(24, 34, 48, 0.24);
+}
+
+dialog.app-dialog.app-dialog-wide {
+  inline-size: min(94dvw, 52rem);
+}
+
+dialog.app-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+dialog.app-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog.app-dialog::backdrop {
+  background-color: rgba(24, 34, 48, 0.56);
+  backdrop-filter: blur(2px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+/* Responsive data table with sticky headers & container query card fallback (Modern Web Guidance) */
+.table-wrapper {
+  overflow: auto;
+  max-inline-size: 100%;
+  max-block-size: min(640px, 78dvh);
+  container-type: inline-size;
+  border: 1px solid var(--color-line);
+  border-radius: 0.9rem;
+  background-color: var(--color-surface);
+}
+
+.responsive-table {
+  inline-size: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 0.9rem;
+}
+
+.responsive-table caption {
+  text-align: start;
+  padding: 0.9rem 1rem 0.65rem;
+  font-weight: 700;
+  color: var(--color-ink);
+  background-color: var(--color-paper-strong);
+  border-block-end: 1px solid var(--color-line);
+}
+
+.responsive-table thead {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 2;
+}
+
+.responsive-table thead th {
+  text-align: start;
+  padding: 0.75rem 0.9rem;
+  background-color: var(--color-paper-strong);
+  color: var(--color-ink);
+  font-weight: 700;
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  border-block-end: 1px solid var(--color-line);
+  white-space: nowrap;
+}
+
+.responsive-table tbody th,
+.responsive-table tbody td {
+  padding: 0.8rem 0.9rem;
+  border-block-end: 1px solid var(--color-line);
+  vertical-align: top;
+}
+
+.responsive-table tbody th {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 1;
+  background-color: var(--color-surface);
+  text-align: start;
+  font-weight: 600;
+}
+
+.responsive-table tbody tr:last-child th,
+.responsive-table tbody tr:last-child td {
+  border-block-end: 0;
+}
+
+@container (width < 680px) {
+  .responsive-table,
+  .responsive-table thead,
+  .responsive-table tbody,
+  .responsive-table tr,
+  .responsive-table th,
+  .responsive-table td {
+    display: block;
+  }
+
+  .responsive-table thead {
+    display: none;
+  }
+
+  .responsive-table tbody {
+    padding: 0.75rem;
+    display: grid;
+    gap: 0.9rem;
+  }
+
+  .responsive-table tbody tr {
+    border: 1px solid var(--color-line);
+    border-radius: 0.75rem;
+    overflow: hidden;
+    background-color: var(--color-surface);
+  }
+
+  .responsive-table tbody th {
+    position: static;
+    background-color: var(--color-paper-strong);
+    border-block-end: 1px solid var(--color-line);
+  }
+
+  .responsive-table tbody td {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    border-block-end: 1px solid var(--color-line);
+  }
+
+  .responsive-table tbody td::before {
+    content: attr(data-label) ": ";
+    font-weight: 700;
+    font-size: 0.78rem;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--color-ink-muted);
+  }
+}
+
+/* Native <progress> styling for Duolingo-style quiz */
+progress.quiz-progress {
+  appearance: none;
+  inline-size: 100%;
+  block-size: 0.85rem;
+  border-radius: 999px;
+  overflow: hidden;
+  border: 1px solid var(--color-line);
+  background-color: var(--color-paper-strong);
+}
+
+progress.quiz-progress::-webkit-progress-bar {
+  background-color: var(--color-paper-strong);
+  border-radius: 999px;
+}
+
+progress.quiz-progress::-webkit-progress-value {
+  background-color: var(--color-sage);
+  border-radius: 999px;
+  transition: width 0.28s ease;
+}
+
+progress.quiz-progress.is-retry::-webkit-progress-value {
+  background-color: var(--color-amber-border);
+}
+
+progress.quiz-progress::-moz-progress-bar {
+  background-color: var(--color-sage);
+  border-radius: 999px;
+}
+
+progress.quiz-progress.is-retry::-moz-progress-bar {
+  background-color: var(--color-amber-border);
+}
+
+/* Active navigation indicator (not color alone — WCAG 1.4.1) */
+.nav-link[aria-current="page"] {
+  background-color: var(--color-burgundy-soft);
+  color: var(--color-burgundy-dark);
+  border-color: var(--color-burgundy);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  text-decoration-thickness: 2px;
+}
+
+@media (forced-colors: active) {
+  .nav-link[aria-current="page"] {
+    outline: 2px solid Highlight;
+  }
+}
