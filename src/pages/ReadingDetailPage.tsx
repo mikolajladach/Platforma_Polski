@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { Link, useParams } from 'react-router';
 import { ArrowLeft, BookOpen, GraduationCap, Users } from 'lucide-react';
+import { GuestGate } from '../components/GuestGate';
 import { MaterialCard } from '../components/MaterialCard';
 import { QuizModule } from '../components/QuizModule';
 import { usePlatform } from '../context/PlatformContext';
@@ -9,7 +10,7 @@ import { QUIZ_BANK } from '../data/quizzes';
 
 export function ReadingDetailPage() {
   const { id } = useParams();
-  const { materials } = usePlatform();
+  const { isAuthenticated, materials } = usePlatform();
 
   const reading = READINGS.find((r) => r.id === id);
   const epoch = reading ? EPOCHS.find((e) => e.id === reading.epochId) : undefined;
@@ -24,6 +25,10 @@ export function ReadingDetailPage() {
       : 'Nie znaleziono lektury | Polski z Klasą';
     window.scrollTo({ top: 0 });
   }, [reading]);
+
+  if (!isAuthenticated) {
+    return <GuestGate title="Ta lektura wymaga zalogowania" />;
+  }
 
   if (!reading) {
     return (
@@ -43,15 +48,14 @@ export function ReadingDetailPage() {
 
   return (
     <div className="mx-auto max-w-5xl space-y-10 px-4 py-8 sm:py-10">
-      {/* Breadcrumbs */}
       <nav aria-label="Ścieżka powrotna" className="text-sm text-ink-muted">
         <ol className="flex flex-wrap items-center gap-2">
           <li>
             <Link
-              to={`/katalog?poziom=${reading.level}&kategoria=epoki`}
+              to="/katalog?kategoria=epoki"
               className="underline underline-offset-4 hover:text-ink"
             >
-              Katalog ({reading.level === 'lo' ? 'Szkoła średnia' : 'Szkoła podstawowa'})
+              Katalog (Szkoła średnia)
             </Link>
           </li>
           <li aria-hidden="true">/</li>
@@ -65,27 +69,17 @@ export function ReadingDetailPage() {
         </ol>
       </nav>
 
-      {/* Nagłówek lektury */}
       <header className="space-y-4 rounded-3xl border border-line bg-surface p-6 shadow-xs sm:p-8">
         <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
-          <span className="rounded-full bg-paper-strong px-3 py-1 text-ink">
-            {reading.level === 'lo' ? 'Szkoła średnia' : 'Szkoła podstawowa'}
-          </span>
+          <span className="rounded-full bg-paper-strong px-3 py-1 text-ink">Szkoła średnia</span>
           <span
             className={`rounded-full px-3 py-1 ${
               reading.scope === 'rozszerzony'
                 ? 'bg-burgundy-soft text-burgundy-dark'
-                : reading.scope === 'e8'
-                  ? 'bg-sage-soft text-sage-dark'
-                  : 'bg-amber-soft text-amber-950'
+                : 'bg-amber-soft text-amber-950'
             }`}
           >
-            Zakres:{' '}
-            {reading.scope === 'rozszerzony'
-              ? 'Rozszerzony'
-              : reading.scope === 'e8'
-                ? 'Egzamin E8'
-                : 'Podstawowy'}
+            Zakres: {reading.scope === 'rozszerzony' ? 'Rozszerzony' : 'Podstawowy'}
           </span>
           <span className="rounded-full border border-line px-3 py-1 text-ink-muted">
             {reading.genre}
@@ -114,13 +108,15 @@ export function ReadingDetailPage() {
         </ul>
       </header>
 
-      {/* Opracowanie merytoryczne */}
       <div className="grid gap-6 lg:grid-cols-[1.2fr_0.8fr]">
         <section
           aria-labelledby="streszczenie-heading"
           className="space-y-4 rounded-2xl border border-line bg-surface p-6 shadow-xs"
         >
-          <h2 id="streszczenie-heading" className="flex items-center gap-2 font-display text-2xl font-bold text-ink">
+          <h2
+            id="streszczenie-heading"
+            className="flex items-center gap-2 font-display text-2xl font-bold text-ink"
+          >
             <BookOpen className="h-5 w-5 text-burgundy" aria-hidden="true" />
             <span>Streszczenie i problematyka</span>
           </h2>
@@ -129,7 +125,7 @@ export function ReadingDetailPage() {
           <div className="border-t border-line pt-4">
             <h3 className="mb-2.5 flex items-center gap-2 font-display text-lg font-bold text-ink">
               <GraduationCap className="h-4 w-4 text-sage" aria-hidden="true" />
-              <span>Wskazówki egzaminacyjne</span>
+              <span>Wskazówki maturalne</span>
             </h3>
             <ul className="list-disc space-y-1.5 pl-5 text-sm leading-relaxed text-ink-muted">
               {reading.examContexts.map((ctx) => (
@@ -143,7 +139,10 @@ export function ReadingDetailPage() {
           aria-labelledby="bohaterowie-heading"
           className="space-y-4 rounded-2xl border border-line bg-surface p-6 shadow-xs"
         >
-          <h2 id="bohaterowie-heading" className="flex items-center gap-2 font-display text-2xl font-bold text-ink">
+          <h2
+            id="bohaterowie-heading"
+            className="flex items-center gap-2 font-display text-2xl font-bold text-ink"
+          >
             <Users className="h-5 w-5 text-burgundy" aria-hidden="true" />
             <span>Kluczowi bohaterowie</span>
           </h2>
@@ -161,7 +160,6 @@ export function ReadingDetailPage() {
         </section>
       </div>
 
-      {/* Materiały do pobrania */}
       <section aria-labelledby="materialy-heading" className="space-y-4">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h2 id="materialy-heading" className="font-display text-2xl font-bold text-ink">
@@ -174,8 +172,8 @@ export function ReadingDetailPage() {
 
         {linkedMaterials.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-line bg-surface p-6 text-sm text-ink-muted">
-            Do tej lektury nie dodano jeszcze osobnego pliku. Korepetytor może dodać go w dowolnej
-            chwili w Panelu Korepetytora.
+            Do tej lektury nie dodano jeszcze osobnego pliku. Korepetytor może dodać go w Panelu
+            Korepetytora.
           </div>
         ) : (
           <div className="grid gap-4 md:grid-cols-2">
@@ -186,7 +184,6 @@ export function ReadingDetailPage() {
         )}
       </section>
 
-      {/* Moduł powtórek w stylu Duolingo */}
       <QuizModule
         topicKey={`reading:${reading.id}`}
         topicTitle={reading.title}

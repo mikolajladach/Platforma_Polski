@@ -4,7 +4,9 @@ import type {
   AccessRequest,
   AuditLogEntry,
   CreateMaterialInput,
+  CreateStudentInput,
   Material,
+  QuizAccessGrant,
   QuizProgress,
   UserProfile,
   UserRole,
@@ -49,7 +51,7 @@ export class SupabaseRepository implements PlatformRepository {
 
     const { data: profile } = await sb
       .from('profiles')
-      .select('id, full_name, email, role, auth_provider, school_level, class_label, created_at')
+      .select('id, full_name, email, role, auth_provider, school_level, class_label, assigned_tutor_id, created_at')
       .eq('id', data.user.id)
       .single();
 
@@ -66,8 +68,9 @@ export class SupabaseRepository implements PlatformRepository {
       email: profile.email,
       role: profile.role as UserRole,
       authProvider: profile.auth_provider === 'google' ? 'google' : 'site',
-      schoolLevel: profile.school_level ?? undefined,
+      schoolLevel: profile.school_level === 'lo' ? 'lo' : undefined,
       classLabel: profile.class_label ?? undefined,
+      assignedTutorId: profile.assigned_tutor_id ?? undefined,
       avatarInitials: initials || 'U',
       createdAt: profile.created_at,
     };
@@ -79,7 +82,6 @@ export class SupabaseRepository implements PlatformRepository {
 
   async signInWithGoogle(): Promise<UserProfile> {
     const sb = this.client();
-    // [SUPABASE HOOKUP]: prawdziwe logowanie Google OAuth (ta sama tożsamość co profil ucznia)
     const { error } = await sb.auth.signInWithOAuth({
       provider: 'google',
       options: {
@@ -92,7 +94,6 @@ export class SupabaseRepository implements PlatformRepository {
 
   async signInWithEmail(email: string, password: string): Promise<UserProfile> {
     const sb = this.client();
-    // [SUPABASE HOOKUP]: logowanie e-mail/hasło przez Supabase Auth
     const { error } = await sb.auth.signInWithPassword({ email, password });
     if (error) throw error;
     return this.getCurrentUser();
@@ -100,7 +101,6 @@ export class SupabaseRepository implements PlatformRepository {
 
   async signOut(): Promise<UserProfile> {
     const sb = this.client();
-    // Zgodnie z migracją signOut w supabase-js: fallback do scope: 'local' gdy sesja globalna zawiedzie (np. offline)
     const { error } = await sb.auth.signOut();
     if (error) {
       await sb.auth.signOut({ scope: 'local' });
@@ -109,27 +109,32 @@ export class SupabaseRepository implements PlatformRepository {
   }
 
   async listUsers(): Promise<UserProfile[]> {
-    // [SUPABASE HOOKUP]: SELECT z public.profiles (Chronione polityką RLS wyłącznie dla admina / korepetytora)
+    // [SUPABASE HOOKUP]: SELECT z public.profiles (RLS: tutor/admin)
     throw new Error('Metoda listUsers() wymaga dokończenia podpięcia do tabeli public.profiles w Supabase.');
   }
 
+  async addStudent(_input: CreateStudentInput): Promise<UserProfile> {
+    // [SUPABASE HOOKUP]: Edge Function zapraszająca ucznia (inviteUserByEmail) i przypisująca assigned_tutor_id
+    throw new Error('Metoda addStudent() powinna być wywoływana przez bezpieczną Edge Function w Supabase.');
+  }
+
   async updateUserRole(_userId: string, _newRole: UserRole): Promise<UserProfile> {
-    // [SUPABASE HOOKUP]: Edge Function aktualizująca app_metadata + public.profiles.role (tylko dla admina!)
+    // [SUPABASE HOOKUP]: Edge Function aktualizująca app_metadata + public.profiles.role (tylko dla admina)
     throw new Error('Zmiana ról w produkcji powinna odbywać się przez bezpieczną Edge Function w Supabase.');
   }
 
   async listMaterials(): Promise<Material[]> {
-    // [SUPABASE HOOKUP]: SELECT z public.materials (katalog metadanych widoczny dla zalogowanych)
+    // [SUPABASE HOOKUP]: SELECT z public.materials (RLS: tylko zalogowani)
     throw new Error('Metoda listMaterials() czeka na połączenie z tabelą public.materials w Supabase.');
   }
 
   async createMaterial(_input: CreateMaterialInput): Promise<Material> {
-    // [SUPABASE HOOKUP]: 1) Upload pliku do Storage bucket "tutoring-materials", 2) INSERT do public.materials
+    // [SUPABASE HOOKUP]: Upload do Storage "tutoring-materials" + INSERT do public.materials
     throw new Error('Metoda createMaterial() czeka na włączenie Supabase Storage i tabeli public.materials.');
   }
 
   async updateMaterial(_id: string, _patch: Partial<CreateMaterialInput>): Promise<Material> {
-    // [SUPABASE HOOKUP]: UPDATE public.materials WHERE id = _id (chronione RLS dla tutor/admin)
+    // [SUPABASE HOOKUP]: UPDATE public.materials (RLS: tutor/admin)
     throw new Error('Metoda updateMaterial() czeka na połączenie z Supabase.');
   }
 
@@ -140,8 +145,6 @@ export class SupabaseRepository implements PlatformRepository {
 
   async getMaterialDownloadUrl(materialId: string): Promise<DownloadDescriptor> {
     const sb = this.client();
-    // [SUPABASE HOOKUP]: Pobierz storage_path z public.materials i wygeneruj krótko ważny podpisany URL (60s)
-    // Polityka RLS na storage.objects wpuszcza wyłącznie korepetytora, admina lub ucznia z wpisem w material_access.
     const { data: meta, error: metaError } = await sb
       .from('materials')
       .select('storage_path, file_name')
@@ -172,11 +175,6 @@ export class SupabaseRepository implements PlatformRepository {
     throw new Error('Metoda listAccessGrants() czeka na połączenie z Supabase.');
   }
 
-  async listAccessRequests(): Promise<AccessRequest[]> {
-    // [SUPABASE HOOKUP]: SELECT z public.access_requests
-    throw new Error('Metoda listAccessRequests() czeka na połączenie z Supabase.');
-  }
-
   async grantAccess(_materialId: string, _studentId: string): Promise<AccessGrant> {
     // [SUPABASE HOOKUP]: INSERT INTO public.material_access (RLS: tutor/admin)
     throw new Error('Metoda grantAccess() czeka na połączenie z Supabase.');
@@ -188,12 +186,37 @@ export class SupabaseRepository implements PlatformRepository {
   }
 
   async requestAccess(_materialId: string, _note?: string): Promise<AccessRequest> {
-    // [SUPABASE HOOKUP]: INSERT INTO public.access_requests (RLS: student tworzy wyłącznie dla siebie)
+    // [SUPABASE HOOKUP]: INSERT INTO public.access_requests (resource_type='material')
     throw new Error('Metoda requestAccess() czeka na połączenie z Supabase.');
   }
 
+  async listQuizAccessGrants(): Promise<QuizAccessGrant[]> {
+    // [SUPABASE HOOKUP]: SELECT z public.quiz_access
+    throw new Error('Metoda listQuizAccessGrants() czeka na połączenie z tabelą public.quiz_access w Supabase.');
+  }
+
+  async grantQuizAccess(_topicKey: string, _studentId: string): Promise<QuizAccessGrant> {
+    // [SUPABASE HOOKUP]: INSERT INTO public.quiz_access (RLS: tutor/admin)
+    throw new Error('Metoda grantQuizAccess() czeka na połączenie z Supabase.');
+  }
+
+  async revokeQuizAccess(_topicKey: string, _studentId: string): Promise<void> {
+    // [SUPABASE HOOKUP]: DELETE FROM public.quiz_access (RLS: tutor/admin)
+    throw new Error('Metoda revokeQuizAccess() czeka na połączenie z Supabase.');
+  }
+
+  async requestQuizAccess(_topicKey: string, _note?: string): Promise<AccessRequest> {
+    // [SUPABASE HOOKUP]: INSERT INTO public.access_requests (resource_type='quiz')
+    throw new Error('Metoda requestQuizAccess() czeka na połączenie z Supabase.');
+  }
+
+  async listAccessRequests(): Promise<AccessRequest[]> {
+    // [SUPABASE HOOKUP]: SELECT z public.access_requests
+    throw new Error('Metoda listAccessRequests() czeka na połączenie z Supabase.');
+  }
+
   async resolveAccessRequest(_requestId: string, _decision: 'approved' | 'rejected'): Promise<AccessRequest> {
-    // [SUPABASE HOOKUP]: UPDATE public.access_requests + opcjonalny INSERT do public.material_access
+    // [SUPABASE HOOKUP]: UPDATE public.access_requests + INSERT do material_access lub quiz_access
     throw new Error('Metoda resolveAccessRequest() czeka na połączenie z Supabase.');
   }
 
@@ -203,7 +226,7 @@ export class SupabaseRepository implements PlatformRepository {
   }
 
   async saveQuizResult(_topicKey: string, _accuracy: number, _xpEarned: number): Promise<QuizProgress> {
-    // [SUPABASE HOOKUP]: UPSERT do public.quiz_progress
+    // [SUPABASE HOOKUP]: UPSERT do public.quiz_progress (RLS sprawdza quiz_access lub rolę tutor/admin)
     throw new Error('Metoda saveQuizResult() czeka na połączenie z Supabase.');
   }
 

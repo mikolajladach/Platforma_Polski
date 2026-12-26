@@ -3,7 +3,9 @@ import type {
   AccessRequest,
   AuditLogEntry,
   CreateMaterialInput,
+  CreateStudentInput,
   Material,
+  QuizAccessGrant,
   QuizProgress,
   UserProfile,
   UserRole,
@@ -36,8 +38,9 @@ export interface PlatformRepository {
   signInWithEmail(email: string, password: string): Promise<UserProfile>;
   signOut(): Promise<UserProfile>;
 
-  // Użytkownicy i role (panel administratora)
+  // Użytkownicy, uczniowie korepetytora i role
   listUsers(): Promise<UserProfile[]>;
+  addStudent(input: CreateStudentInput): Promise<UserProfile>;
   updateUserRole(userId: string, newRole: UserRole): Promise<UserProfile>;
 
   // Materiały edukacyjne (CRUD)
@@ -47,15 +50,23 @@ export interface PlatformRepository {
   deleteMaterial(id: string): Promise<void>;
   getMaterialDownloadUrl(materialId: string): Promise<DownloadDescriptor>;
 
-  // Nadawanie/odbieranie dostępu i prośby uczniów
+  // Uprawnienia do materiałów (plików)
   listAccessGrants(): Promise<AccessGrant[]>;
-  listAccessRequests(): Promise<AccessRequest[]>;
   grantAccess(materialId: string, studentId: string): Promise<AccessGrant>;
   revokeAccess(materialId: string, studentId: string): Promise<void>;
   requestAccess(materialId: string, note?: string): Promise<AccessRequest>;
+
+  // Uprawnienia do fiszek i powtórek
+  listQuizAccessGrants(): Promise<QuizAccessGrant[]>;
+  grantQuizAccess(topicKey: string, studentId: string): Promise<QuizAccessGrant>;
+  revokeQuizAccess(topicKey: string, studentId: string): Promise<void>;
+  requestQuizAccess(topicKey: string, note?: string): Promise<AccessRequest>;
+
+  // Prośby uczniów (materiały i fiszki)
+  listAccessRequests(): Promise<AccessRequest[]>;
   resolveAccessRequest(requestId: string, decision: 'approved' | 'rejected'): Promise<AccessRequest>;
 
-  // Postępy quizów (moduł powtórek w stylu Duolingo)
+  // Postępy quizów / fiszek
   listQuizProgress(userId?: string): Promise<QuizProgress[]>;
   saveQuizResult(topicKey: string, accuracy: number, xpEarned: number): Promise<QuizProgress>;
 

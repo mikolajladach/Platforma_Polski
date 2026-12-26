@@ -11,13 +11,14 @@ const LOG_CATEGORY_LABELS: Record<AuditLogCategory, string> = {
   access: 'Dostępy',
   material: 'Materiały',
   admin: 'Admin',
-  quiz: 'Quizy',
+  quiz: 'Fiszki',
 };
 
 export function AdminPanelPage() {
   const {
     canAccessAdminPanel,
     users,
+    tutors,
     auditLogs,
     modeInfo,
     updateUserRole,
@@ -41,15 +42,15 @@ export function AdminPanelPage() {
           </h1>
           <p className="text-sm leading-relaxed text-ink-muted">
             Ten panel jest całkowicie ukryty i zablokowany dla Gościa, Ucznia oraz Korepetytora.
-            Dostęp ma wyłącznie rola <strong>Administrator</strong>.
+            Dostęp ma wyłącznie Administrator (<strong>Mikołaj</strong>).
           </p>
           <div className="flex flex-wrap justify-center gap-3 pt-2">
             <button
               type="button"
-              onClick={() => void switchDemoUser('admin-1')}
+              onClick={() => void switchDemoUser('admin-mikolaj')}
               className="min-h-11 rounded-xl bg-ink px-5 py-2.5 text-sm font-bold text-paper hover:bg-ink/90"
             >
-              Przełącz na Admina (demo)
+              Przełącz na Mikołaja (Admin)
             </button>
             <Link
               to="/"
@@ -67,24 +68,25 @@ export function AdminPanelPage() {
     logFilter === 'all' ? auditLogs : auditLogs.filter((l) => l.category === logFilter);
 
   const manageableUsers = users.filter((u) => u.id !== 'guest');
+  const resolveTutorName = (tutorId?: string) =>
+    tutors.find((t) => t.id === tutorId)?.name ?? '—';
 
   return (
     <div className="mx-auto max-w-7xl space-y-8 px-4 py-8 sm:py-10">
       <div>
         <p className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-ink-muted">
           <Shield className="h-4 w-4 text-burgundy" aria-hidden="true" />
-          <span>Sekcja techniczna · tylko Administrator</span>
+          <span>Sekcja techniczna · Administrator (Mikołaj)</span>
         </p>
         <h1 className="mt-1 font-display text-3xl font-bold text-ink sm:text-4xl">
           Panel Administratora
         </h1>
         <p className="mt-1 text-sm text-ink-muted">
-          Zarządzanie użytkownikami, rolami, podgląd logów audytowych wersji demo oraz status
-          integracji z backendem Supabase.
+          Zarządzanie użytkownikami (Oliwia, Martyna, Monika, Mikołaj i uczniowie LO), rolami,
+          podgląd logów demo oraz status integracji z backendem Supabase.
         </p>
       </div>
 
-      {/* Zakładki */}
       <div className="flex flex-wrap gap-2" role="group" aria-label="Sekcje panelu administratora">
         <button
           type="button"
@@ -127,7 +129,6 @@ export function AdminPanelPage() {
         </button>
       </div>
 
-      {/* Zakładka: Użytkownicy */}
       {tab === 'users' ? (
         <div
           tabIndex={0}
@@ -136,11 +137,12 @@ export function AdminPanelPage() {
           className="table-wrapper"
         >
           <table className="responsive-table">
-            <caption id="admin-users-caption">Lista kont i przypisanych ról</caption>
+            <caption id="admin-users-caption">Lista kont, opiekunów i przypisanych ról</caption>
             <thead>
               <tr>
                 <th scope="col">Użytkownik</th>
                 <th scope="col">E-mail</th>
+                <th scope="col">Przypisany korepetytor</th>
                 <th scope="col">Logowanie</th>
                 <th scope="col">Rola</th>
               </tr>
@@ -158,6 +160,9 @@ export function AdminPanelPage() {
                   </th>
                   <td data-label="E-mail" className="text-xs text-ink-muted">
                     {u.email}
+                  </td>
+                  <td data-label="Korepetytor" className="text-xs font-semibold text-ink">
+                    {u.role === 'student' ? resolveTutorName(u.assignedTutorId) : '—'}
                   </td>
                   <td data-label="Logowanie">
                     <span className="rounded-full bg-paper-strong px-2.5 py-1 text-xs font-semibold text-ink">
@@ -186,7 +191,6 @@ export function AdminPanelPage() {
         </div>
       ) : null}
 
-      {/* Zakładka: Logi */}
       {tab === 'logs' ? (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filtr kategorii logów">
@@ -196,7 +200,7 @@ export function AdminPanelPage() {
                 { id: 'auth', label: 'Autoryzacja' },
                 { id: 'access', label: 'Dostępy' },
                 { id: 'material', label: 'Materiały' },
-                { id: 'quiz', label: 'Quizy' },
+                { id: 'quiz', label: 'Fiszki' },
                 { id: 'admin', label: 'Admin' },
               ] as const
             ).map((opt) => (
@@ -261,7 +265,6 @@ export function AdminPanelPage() {
         </div>
       ) : null}
 
-      {/* Zakładka: Supabase status */}
       {tab === 'supabase' ? (
         <div className="grid gap-6 md:grid-cols-2">
           <div className="space-y-3 rounded-2xl border border-line bg-surface p-6">
@@ -282,19 +285,22 @@ export function AdminPanelPage() {
             <h2 className="font-display text-xl font-bold text-ink">Zmienne do podmiany (.env)</h2>
             <ul className="space-y-2 text-xs font-mono text-ink">
               <li className="break-all rounded-lg bg-paper p-2.5">VITE_DATA_MODE=supabase</li>
-              <li className="break-all rounded-lg bg-paper p-2.5">VITE_SUPABASE_URL=https://TWOJ-PROJEKT.supabase.co</li>
-              <li className="break-all rounded-lg bg-paper p-2.5">VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_...</li>
+              <li className="break-all rounded-lg bg-paper p-2.5">
+                VITE_SUPABASE_URL=https://TWOJ-PROJEKT.supabase.co
+              </li>
+              <li className="break-all rounded-lg bg-paper p-2.5">
+                VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_...
+              </li>
             </ul>
             <p className="text-xs leading-relaxed text-ink-muted">
-              Gotowy schemat bazy i polityki RLS znajdują się w pliku{' '}
+              Gotowy schemat bazy (w tym tabele{' '}
+              <code className="rounded bg-paper-strong px-1 py-0.5 font-mono">material_access</code>{' '}
+              i <code className="rounded bg-paper-strong px-1 py-0.5 font-mono">quiz_access</code>)
+              znajduje się w{' '}
               <code className="rounded bg-paper-strong px-1 py-0.5 font-mono">
                 supabase/schema.sql
               </code>
-              . Pliki w produkcji trafią do prywatnego bucketu{' '}
-              <code className="rounded bg-paper-strong px-1 py-0.5 font-mono">
-                tutoring-materials
-              </code>{' '}
-              pobieranego przez podpisane URL (Signed URL).
+              .
             </p>
           </div>
         </div>

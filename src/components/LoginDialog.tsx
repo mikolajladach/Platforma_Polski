@@ -24,7 +24,7 @@ export function LoginDialog() {
       open={loginDialogOpen}
       onClose={closeLoginDialog}
       title="Zaloguj się do platformy"
-      description="W trybie poglądowym logowanie przez Google i konto strony prowadzą do tego samego, ujednoliconego profilu ucznia."
+      description="Materiały i fiszki są dostępne wyłącznie dla zalogowanych uczniów z przyznanym dostępem. W trybie demo logowanie Google i konto strony łączą się z tym samym profilem."
     >
       <div className="space-y-5">
         <button
@@ -104,14 +104,16 @@ export function LoginDialog() {
         <div className="rounded-xl border border-line bg-paper p-3.5 text-xs text-ink-muted">
           <p className="mb-2 flex items-center gap-1.5 font-semibold text-ink">
             <ShieldCheck className="h-4 w-4 text-sage" aria-hidden="true" />
-            <span>Lub przetestuj od razu wybraną rolę:</span>
+            <span>Lub przetestuj wybrane konto zespołu / ucznia:</span>
           </p>
           <div className="flex flex-wrap gap-1.5">
             {[
-              { id: 'student-a', label: 'Uczeń A (LO)' },
-              { id: 'student-b', label: 'Uczeń B (SP)' },
-              { id: 'tutor-1', label: 'Korepetytor' },
-              { id: 'admin-1', label: 'Administrator' },
+              { id: 'student-a', label: 'Uczeń A (Zuzanna)' },
+              { id: 'student-b', label: 'Uczeń B (Jakub)' },
+              { id: 'tutor-oliwia', label: 'Oliwia (Korepetytor)' },
+              { id: 'tutor-martyna', label: 'Martyna (Korepetytor)' },
+              { id: 'tutor-monika', label: 'Monika (Korepetytor)' },
+              { id: 'admin-mikolaj', label: 'Mikołaj (Admin)' },
             ].map((acc) => (
               <button
                 key={acc.id}
@@ -127,7 +129,7 @@ export function LoginDialog() {
             ))}
           </div>
           <p className="mt-2.5 leading-relaxed">
-            Po wdrożeniu Supabase przycisk Google wywołuje realne{' '}
+            Po podpięciu Supabase przycisk Google uruchamia realne{' '}
             <code className="rounded bg-paper-strong px-1 py-0.5 font-mono text-[11px]">
               supabase.auth.signInWithOAuth({'{'} provider: &apos;google&apos; {'}'})
             </code>

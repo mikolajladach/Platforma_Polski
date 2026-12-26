@@ -1,15 +1,6 @@
 -- =====================================================================
--- Platforma korepetycji z języka polskiego — schemat produkcyjny Supabase
--- =====================================================================
--- Zaprojektowane zgodnie z dobrymi praktykami bezpieczeństwa Supabase:
--- - RLS włączone na każdej tabeli w schemacie public.
--- - Brak zaufania do user_metadata w decyzjach autoryzacyjnych!
---   Rola jest przechowywana w public.profiles (z triggerem blokującym
---   samodzielną zmianę roli przez zwykłego użytkownika) lub docelowo w
---   app_metadata JWT.
--- - Użycie klauzuli TO authenticated zamiast przestarzałego auth.role().
--- - Polityki UPDATE zawierają zarówno USING, jak i WITH CHECK.
--- - Prywatny bucket Storage "tutoring-materials" z dostępem przez Signed URL.
+-- Platforma korepetycji z języka polskiego (Szkoła Średnia — LO / Technikum)
+-- Schemat produkcyjny Supabase z RLS dla materiałów ORAZ fiszek
 -- =====================================================================
 
 -- 1. Profile użytkowników (1:1 z auth.users)
@@ -19,10 +10,13 @@ create table if not exists public.profiles (
   email text not null unique,
   role text not null default 'student' check (role in ('student', 'tutor', 'admin')),
   auth_provider text not null default 'site' check (auth_provider in ('google', 'site')),
-  school_level text check (school_level in ('sp', 'lo')),
+  school_level text not null default 'lo' check (school_level = 'lo'),
   class_label text,
+  assigned_tutor_id uuid references public.profiles (id) on delete set null,
   created_at timestamptz not null default now()
 );
+
+create index if not exists idx_profiles_assigned_tutor on public.profiles (assigned_tutor_id);
 
 -- 2. Materiały dydaktyczne (metadane; fizyczne pliki w prywatnym buckecie Storage)
 create table if not exists public.materials (
@@ -33,8 +27,8 @@ create table if not exists public.materials (
   file_type text not null check (file_type in ('PDF', 'DOCX', 'NOTATKA')),
   file_size_label text not null default '',
   storage_path text not null,
-  school_level text not null check (school_level in ('sp', 'lo')),
-  scope text not null check (scope in ('podstawowy', 'rozszerzony', 'e8')),
+  school_level text not null default 'lo' check (school_level = 'lo'),
+  scope text not null check (scope in ('podstawowy', 'rozszerzony')),
   target_type text not null check (target_type in ('reading', 'grammar')),
   target_id text not null,
   created_by uuid not null references public.profiles (id),
@@ -42,7 +36,7 @@ create table if not exists public.materials (
 );
 
 create index if not exists idx_materials_target on public.materials (target_type, target_id);
-create index if not exists idx_materials_level_scope on public.materials (school_level, scope);
+create index if not exists idx_materials_scope on public.materials (scope);
 
 -- 3. Uprawnienia uczniów do konkretnych plików
 create table if not exists public.material_access (
@@ -56,20 +50,38 @@ create table if not exists public.material_access (
 
 create index if not exists idx_material_access_student on public.material_access (student_id);
 
--- 4. Prośby uczniów o odblokowanie materiału
+-- 4. Uprawnienia uczniów do fiszek / powtórek (styl Duolingo)
+create table if not exists public.quiz_access (
+  id uuid primary key default gen_random_uuid(),
+  topic_key text not null,
+  student_id uuid not null references public.profiles (id) on delete cascade,
+  granted_by uuid not null references public.profiles (id),
+  granted_at timestamptz not null default now(),
+  unique (topic_key, student_id)
+);
+
+create index if not exists idx_quiz_access_student on public.quiz_access (student_id);
+
+-- 5. Prośby uczniów o odblokowanie materiału LUB fiszek
 create table if not exists public.access_requests (
   id uuid primary key default gen_random_uuid(),
-  material_id uuid not null references public.materials (id) on delete cascade,
+  resource_type text not null check (resource_type in ('material', 'quiz')),
+  material_id uuid references public.materials (id) on delete cascade,
+  topic_key text,
   student_id uuid not null references public.profiles (id) on delete cascade,
   status text not null default 'pending' check (status in ('pending', 'approved', 'rejected')),
   note text,
   created_at timestamptz not null default now(),
-  resolved_at timestamptz
+  resolved_at timestamptz,
+  check (
+    (resource_type = 'material' and material_id is not null)
+    or (resource_type = 'quiz' and topic_key is not null)
+  )
 );
 
 create index if not exists idx_access_requests_status on public.access_requests (status, created_at desc);
 
--- 5. Postępy modułu powtórek (styl Duolingo)
+-- 6. Postępy modułu fiszek i powtórek
 create table if not exists public.quiz_progress (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references public.profiles (id) on delete cascade,
@@ -81,7 +93,7 @@ create table if not exists public.quiz_progress (
   unique (user_id, topic_key)
 );
 
--- 6. Logi audytowe (wyłącznie dla administratora)
+-- 7. Logi audytowe (wyłącznie dla administratora)
 create table if not exists public.audit_logs (
   id uuid primary key default gen_random_uuid(),
   created_at timestamptz not null default now(),
@@ -93,7 +105,7 @@ create table if not exists public.audit_logs (
 );
 
 -- =====================================================================
--- Bezpieczna funkcja pomocnicza w prywatnym schemacie (nieeksponowanym)
+-- Bezpieczna funkcja pomocnicza w prywatnym schemacie
 -- =====================================================================
 create schema if not exists private;
 
@@ -112,7 +124,6 @@ $$;
 revoke all on function private.current_user_role() from public;
 grant execute on function private.current_user_role() to authenticated;
 
--- Blokada samodzielnego podniesienia roli przez zwykłego użytkownika
 create or replace function private.prevent_role_self_escalation()
 returns trigger
 language plpgsql
@@ -133,29 +144,27 @@ create trigger trg_prevent_role_self_escalation
   for each row execute function private.prevent_role_self_escalation();
 
 -- =====================================================================
--- Włączenie RLS na wszystkich tabelach w schemacie public
+-- Włączenie RLS na wszystkich tabelach
 -- =====================================================================
 alter table public.profiles enable row level security;
 alter table public.materials enable row level security;
 alter table public.material_access enable row level security;
+alter table public.quiz_access enable row level security;
 alter table public.access_requests enable row level security;
 alter table public.quiz_progress enable row level security;
 alter table public.audit_logs enable row level security;
 
--- Polityki: profiles
+-- profiles
 create policy "profiles_select_own_or_staff" on public.profiles
   for select to authenticated
-  using (
-    (select auth.uid()) = id
-    or private.current_user_role() in ('tutor', 'admin')
-  );
+  using ((select auth.uid()) = id or private.current_user_role() in ('tutor', 'admin'));
 
 create policy "profiles_update_own_or_admin" on public.profiles
   for update to authenticated
   using ((select auth.uid()) = id or private.current_user_role() = 'admin')
   with check ((select auth.uid()) = id or private.current_user_role() = 'admin');
 
--- Polityki: materials (metadane katalogu widoczne dla zalogowanych, edycja tylko dla tutor/admin)
+-- materials (wyłącznie zalogowani)
 create policy "materials_select_authenticated" on public.materials
   for select to authenticated
   using (true);
@@ -173,13 +182,10 @@ create policy "materials_delete_staff" on public.materials
   for delete to authenticated
   using (private.current_user_role() in ('tutor', 'admin'));
 
--- Polityki: material_access
+-- material_access
 create policy "material_access_select" on public.material_access
   for select to authenticated
-  using (
-    (select auth.uid()) = student_id
-    or private.current_user_role() in ('tutor', 'admin')
-  );
+  using ((select auth.uid()) = student_id or private.current_user_role() in ('tutor', 'admin'));
 
 create policy "material_access_insert_staff" on public.material_access
   for insert to authenticated
@@ -189,13 +195,23 @@ create policy "material_access_delete_staff" on public.material_access
   for delete to authenticated
   using (private.current_user_role() in ('tutor', 'admin'));
 
--- Polityki: access_requests
+-- quiz_access
+create policy "quiz_access_select" on public.quiz_access
+  for select to authenticated
+  using ((select auth.uid()) = student_id or private.current_user_role() in ('tutor', 'admin'));
+
+create policy "quiz_access_insert_staff" on public.quiz_access
+  for insert to authenticated
+  with check (private.current_user_role() in ('tutor', 'admin'));
+
+create policy "quiz_access_delete_staff" on public.quiz_access
+  for delete to authenticated
+  using (private.current_user_role() in ('tutor', 'admin'));
+
+-- access_requests
 create policy "access_requests_select" on public.access_requests
   for select to authenticated
-  using (
-    (select auth.uid()) = student_id
-    or private.current_user_role() in ('tutor', 'admin')
-  );
+  using ((select auth.uid()) = student_id or private.current_user_role() in ('tutor', 'admin'));
 
 create policy "access_requests_insert_student" on public.access_requests
   for insert to authenticated
@@ -206,72 +222,41 @@ create policy "access_requests_update_staff" on public.access_requests
   using (private.current_user_role() in ('tutor', 'admin'))
   with check (private.current_user_role() in ('tutor', 'admin'));
 
--- Polityki: quiz_progress
+-- quiz_progress (zapis tylko jeśli użytkownik ma przyznany dostęp w quiz_access lub jest kadrą)
 create policy "quiz_progress_select_own_or_staff" on public.quiz_progress
   for select to authenticated
-  using (
-    (select auth.uid()) = user_id
-    or private.current_user_role() in ('tutor', 'admin')
-  );
+  using ((select auth.uid()) = user_id or private.current_user_role() in ('tutor', 'admin'));
 
-create policy "quiz_progress_insert_own" on public.quiz_progress
+create policy "quiz_progress_insert_authorized" on public.quiz_progress
   for insert to authenticated
-  with check ((select auth.uid()) = user_id);
-
-create policy "quiz_progress_update_own" on public.quiz_progress
-  for update to authenticated
-  using ((select auth.uid()) = user_id)
-  with check ((select auth.uid()) = user_id);
-
--- Polityki: audit_logs (wyłącznie dla administratora)
-create policy "audit_logs_select_admin" on public.audit_logs
-  for select to authenticated
-  using (private.current_user_role() = 'admin');
-
--- =====================================================================
--- Storage: prywatny bucket "tutoring-materials"
--- (Utwórz bucket ręcznie w panelu Supabase Storage jako PRIVATE,
--- a następnie uruchom poniższe polityki.)
--- =====================================================================
-/*
-create policy "storage_read_authorized_materials" on storage.objects
-  for select to authenticated
-  using (
-    bucket_id = 'tutoring-materials'
+  with check (
+    (select auth.uid()) = user_id
     and (
       private.current_user_role() in ('tutor', 'admin')
       or exists (
-        select 1
-        from public.materials m
-        join public.material_access ma on ma.material_id = m.id
-        where m.storage_path = name
-          and ma.student_id = (select auth.uid())
+        select 1 from public.quiz_access qa
+        where qa.student_id = (select auth.uid())
+          and qa.topic_key = quiz_progress.topic_key
       )
     )
   );
 
-create policy "storage_insert_staff_materials" on storage.objects
-  for insert to authenticated
-  with check (
-    bucket_id = 'tutoring-materials'
-    and private.current_user_role() in ('tutor', 'admin')
-  );
-
-create policy "storage_update_staff_materials" on storage.objects
+create policy "quiz_progress_update_authorized" on public.quiz_progress
   for update to authenticated
-  using (
-    bucket_id = 'tutoring-materials'
-    and private.current_user_role() in ('tutor', 'admin')
-  )
+  using ((select auth.uid()) = user_id)
   with check (
-    bucket_id = 'tutoring-materials'
-    and private.current_user_role() in ('tutor', 'admin')
+    (select auth.uid()) = user_id
+    and (
+      private.current_user_role() in ('tutor', 'admin')
+      or exists (
+        select 1 from public.quiz_access qa
+        where qa.student_id = (select auth.uid())
+          and qa.topic_key = quiz_progress.topic_key
+      )
+    )
   );
 
-create policy "storage_delete_staff_materials" on storage.objects
-  for delete to authenticated
-  using (
-    bucket_id = 'tutoring-materials'
-    and private.current_user_role() in ('tutor', 'admin')
-  );
-*/
+-- audit_logs (wyłącznie admin)
+create policy "audit_logs_select_admin" on public.audit_logs
+  for select to authenticated
+  using (private.current_user_role() = 'admin');

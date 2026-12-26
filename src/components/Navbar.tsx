@@ -30,15 +30,19 @@ export function Navbar() {
 
   const navItems: Array<{ to: string; label: string; icon?: typeof BookOpen }> = [
     { to: '/', label: 'Start' },
-    { to: '/katalog', label: 'Katalog materiałów' },
   ];
+
+  // Katalog materiałów i fiszek dostępny WYŁĄCZNIE dla zalogowanych użytkowników
+  if (isAuthenticated) {
+    navItems.push({ to: '/katalog', label: 'Katalog materiałów' });
+  }
 
   // Korepetytor ma swój panel i NIE widzi panelu administratora
   if (canAccessTutorPanel) {
     navItems.push({ to: '/korepetytor', label: 'Panel Korepetytora', icon: UserCheck });
   }
 
-  // Sekcja techniczna widoczna WYŁĄCZNIE dla Administratora
+  // Sekcja techniczna widoczna WYŁĄCZNIE dla Administratora (Mikołaj)
   if (canAccessAdminPanel) {
     navItems.push({ to: '/admin', label: 'Panel Admina', icon: Shield });
   }
@@ -60,7 +64,9 @@ export function Navbar() {
           </span>
           <span className="flex flex-col leading-tight">
             <span className="font-display text-lg font-bold tracking-tight">Polski z Klasą</span>
-            <span className="text-[11px] font-medium text-ink-muted">Korepetycje SP &amp; LO</span>
+            <span className="whitespace-nowrap text-[11px] font-medium text-ink-muted">
+              Liceum &amp; Technikum · Matura
+            </span>
           </span>
         </Link>
 
@@ -91,7 +97,7 @@ export function Navbar() {
             <>
               <span
                 className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-sage-soft px-2.5 py-1 text-xs font-bold text-sage-dark"
-                title="Zdobyte punkty doświadczenia w modułach powtórek"
+                title="Zdobyte punkty doświadczenia w fiszkach i powtórkach"
               >
                 <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 <span>{totalXpForCurrentUser} XP</span>

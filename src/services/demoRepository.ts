@@ -4,6 +4,7 @@ import {
   SEED_ACCESS_REQUESTS,
   SEED_AUDIT_LOGS,
   SEED_MATERIALS,
+  SEED_QUIZ_ACCESS_GRANTS,
   SEED_QUIZ_PROGRESS,
   SEED_USERS,
 } from '../data/seedUsersAndMaterials';
@@ -13,16 +14,18 @@ import type {
   AuditLogCategory,
   AuditLogEntry,
   CreateMaterialInput,
+  CreateStudentInput,
   DemoDataSnapshot,
   Material,
+  QuizAccessGrant,
   QuizProgress,
   UserProfile,
   UserRole,
 } from '../types/domain';
 import type { DownloadDescriptor, PlatformModeInfo, PlatformRepository } from './contracts';
 
-const STORAGE_KEY = 'platforma_polski_demo_v1';
-const SNAPSHOT_VERSION = 1;
+const STORAGE_KEY = 'platforma_polski_demo_v2';
+const SNAPSHOT_VERSION = 2;
 
 function createSeedSnapshot(): DemoDataSnapshot {
   return {
@@ -31,6 +34,7 @@ function createSeedSnapshot(): DemoDataSnapshot {
     users: structuredClone(SEED_USERS),
     materials: structuredClone(SEED_MATERIALS),
     accessGrants: structuredClone(SEED_ACCESS_GRANTS),
+    quizAccessGrants: structuredClone(SEED_QUIZ_ACCESS_GRANTS),
     accessRequests: structuredClone(SEED_ACCESS_REQUESTS),
     quizProgress: structuredClone(SEED_QUIZ_PROGRESS),
     auditLogs: structuredClone(SEED_AUDIT_LOGS),
@@ -39,6 +43,16 @@ function createSeedSnapshot(): DemoDataSnapshot {
 
 function makeId(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
+function buildInitials(name: string): string {
+  const parts = name
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (parts.length === 0) return 'U';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0] ?? ''}${parts[1][0] ?? ''}`.toUpperCase();
 }
 
 /**
@@ -56,15 +70,19 @@ export class DemoRepository implements PlatformRepository {
         return fresh;
       }
       const parsed = JSON.parse(raw) as DemoDataSnapshot;
-      if (!parsed || parsed.version !== SNAPSHOT_VERSION || !Array.isArray(parsed.users)) {
+      if (
+        !parsed ||
+        parsed.version !== SNAPSHOT_VERSION ||
+        !Array.isArray(parsed.users) ||
+        !Array.isArray(parsed.quizAccessGrants)
+      ) {
         const fresh = createSeedSnapshot();
         this.save(fresh);
         return fresh;
       }
       return parsed;
     } catch {
-      const fresh = createSeedSnapshot();
-      return fresh;
+      return createSeedSnapshot();
     }
   }
 
@@ -72,7 +90,7 @@ export class DemoRepository implements PlatformRepository {
     try {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot));
     } catch {
-      // Brak dostępu do localStorage (np. tryb prywatny) — ignorujemy zapis
+      // Brak dostępu do localStorage (np. tryb prywatny)
     }
   }
 
@@ -97,7 +115,7 @@ export class DemoRepository implements PlatformRepository {
       details,
       category,
     };
-    snapshot.auditLogs = [entry, ...snapshot.auditLogs].slice(0, 120);
+    snapshot.auditLogs = [entry, ...snapshot.auditLogs].slice(0, 150);
   }
 
   private assertRole(actor: UserProfile, allowed: UserRole[], message: string): void {
@@ -110,7 +128,7 @@ export class DemoRepository implements PlatformRepository {
     return {
       mode: 'demo',
       supabaseConfigured: false,
-      label: 'Tryb poglądowy (dane lokalne + seed)',
+      label: 'Tryb poglądowy (dane lokalne + seed · szkoła średnia)',
     };
   }
 
@@ -183,6 +201,44 @@ export class DemoRepository implements PlatformRepository {
     return this.load().users;
   }
 
+  async addStudent(input: CreateStudentInput): Promise<UserProfile> {
+    const snapshot = this.load();
+    const actor = this.getActor(snapshot);
+    this.assertRole(actor, ['tutor', 'admin'], 'Tylko korepetytor lub administrator może dodać ucznia.');
+
+    const cleanName = input.name.trim();
+    const cleanEmail = input.email.trim().toLowerCase();
+    if (!cleanName || !cleanEmail) {
+      throw new Error('Podaj imię i nazwisko oraz adres e-mail ucznia.');
+    }
+    if (snapshot.users.some((u) => u.email.toLowerCase() === cleanEmail)) {
+      throw new Error('Użytkownik z takim adresem e-mail już istnieje.');
+    }
+
+    const student: UserProfile = {
+      id: makeId('student'),
+      name: cleanName,
+      email: cleanEmail,
+      role: 'student',
+      authProvider: input.authProvider,
+      schoolLevel: 'lo',
+      classLabel: input.classLabel.trim() || 'LO — matura podstawowa',
+      assignedTutorId: actor.role === 'tutor' ? actor.id : undefined,
+      avatarInitials: buildInitials(cleanName),
+      createdAt: new Date().toISOString(),
+    };
+    snapshot.users = [...snapshot.users, student];
+    this.pushLog(
+      snapshot,
+      actor,
+      'admin',
+      'Dodano nowego ucznia',
+      `${student.name} (${student.classLabel}) przypisany do: ${actor.name}.`,
+    );
+    this.save(snapshot);
+    return student;
+  }
+
   async updateUserRole(userId: string, newRole: UserRole): Promise<UserProfile> {
     const snapshot = this.load();
     const actor = this.getActor(snapshot);
@@ -204,7 +260,10 @@ export class DemoRepository implements PlatformRepository {
   }
 
   async listMaterials(): Promise<Material[]> {
-    return this.load().materials;
+    const snapshot = this.load();
+    const actor = this.getActor(snapshot);
+    if (actor.role === 'guest') return [];
+    return snapshot.materials;
   }
 
   async createMaterial(input: CreateMaterialInput): Promise<Material> {
@@ -214,6 +273,7 @@ export class DemoRepository implements PlatformRepository {
     const material: Material = {
       id: makeId('mat'),
       ...input,
+      level: 'lo',
       fileName: input.fileName.trim() || `${input.title.toLowerCase().replace(/\s+/g, '-')}.txt`,
       fileSizeLabel: input.fileSizeLabel.trim() || '450 KB',
       updatedAt: new Date().toISOString(),
@@ -225,7 +285,7 @@ export class DemoRepository implements PlatformRepository {
       actor,
       'material',
       'Dodano nowy materiał',
-      `Utworzono „${material.title}” (${material.level.toUpperCase()} / ${material.scope}).`,
+      `Utworzono „${material.title}” (LO / ${material.scope}).`,
     );
     this.save(snapshot);
     return material;
@@ -240,6 +300,7 @@ export class DemoRepository implements PlatformRepository {
     const updated: Material = {
       ...snapshot.materials[idx],
       ...patch,
+      level: 'lo',
       updatedAt: new Date().toISOString(),
     };
     snapshot.materials[idx] = updated;
@@ -256,8 +317,16 @@ export class DemoRepository implements PlatformRepository {
     if (!target) return;
     snapshot.materials = snapshot.materials.filter((m) => m.id !== id);
     snapshot.accessGrants = snapshot.accessGrants.filter((g) => g.materialId !== id);
-    snapshot.accessRequests = snapshot.accessRequests.filter((r) => r.materialId !== id);
-    this.pushLog(snapshot, actor, 'material', 'Usunięto materiał', `Usunięto „${target.title}” wraz z powiązanymi dostępami.`);
+    snapshot.accessRequests = snapshot.accessRequests.filter(
+      (r) => !(r.resourceType === 'material' && r.materialId === id),
+    );
+    this.pushLog(
+      snapshot,
+      actor,
+      'material',
+      'Usunięto materiał',
+      `Usunięto „${target.title}” wraz z powiązanymi dostępami.`,
+    );
     this.save(snapshot);
   }
 
@@ -293,10 +362,6 @@ export class DemoRepository implements PlatformRepository {
     return this.load().accessGrants;
   }
 
-  async listAccessRequests(): Promise<AccessRequest[]> {
-    return this.load().accessRequests;
-  }
-
   async grantAccess(materialId: string, studentId: string): Promise<AccessGrant> {
     const snapshot = this.load();
     const actor = this.getActor(snapshot);
@@ -316,9 +381,11 @@ export class DemoRepository implements PlatformRepository {
     };
     snapshot.accessGrants = [...snapshot.accessGrants, grant];
 
-    // Automatycznie oznacz otwarte prośby jako zaakceptowane
     snapshot.accessRequests = snapshot.accessRequests.map((req) =>
-      req.materialId === materialId && req.studentId === studentId && req.status === 'pending'
+      req.resourceType === 'material' &&
+      req.materialId === materialId &&
+      req.studentId === studentId &&
+      req.status === 'pending'
         ? { ...req, status: 'approved', resolvedAt: new Date().toISOString() }
         : req,
     );
@@ -329,7 +396,7 @@ export class DemoRepository implements PlatformRepository {
       snapshot,
       actor,
       'access',
-      'Przyznano dostęp',
+      'Przyznano dostęp do materiału',
       `${student?.name ?? studentId} → „${material?.title ?? materialId}”.`,
     );
     this.save(snapshot);
@@ -349,7 +416,7 @@ export class DemoRepository implements PlatformRepository {
       snapshot,
       actor,
       'access',
-      'Odebrano dostęp',
+      'Odebrano dostęp do materiału',
       `${student?.name ?? studentId} stracił(a) dostęp do „${material?.title ?? materialId}”.`,
     );
     this.save(snapshot);
@@ -361,12 +428,17 @@ export class DemoRepository implements PlatformRepository {
     this.assertRole(actor, ['student'], 'Tylko zalogowany uczeń może wysłać prośbę o dostęp.');
 
     const existingPending = snapshot.accessRequests.find(
-      (r) => r.materialId === materialId && r.studentId === actor.id && r.status === 'pending',
+      (r) =>
+        r.resourceType === 'material' &&
+        r.materialId === materialId &&
+        r.studentId === actor.id &&
+        r.status === 'pending',
     );
     if (existingPending) return existingPending;
 
     const req: AccessRequest = {
-      id: makeId('req'),
+      id: makeId('req-mat'),
+      resourceType: 'material',
       materialId,
       studentId: actor.id,
       status: 'pending',
@@ -379,11 +451,112 @@ export class DemoRepository implements PlatformRepository {
       snapshot,
       actor,
       'access',
-      'Wysłano prośbę o dostęp',
+      'Wysłano prośbę o dostęp do materiału',
       `${actor.name} prosi o plik „${material?.title ?? materialId}”.`,
     );
     this.save(snapshot);
     return req;
+  }
+
+  async listQuizAccessGrants(): Promise<QuizAccessGrant[]> {
+    return this.load().quizAccessGrants;
+  }
+
+  async grantQuizAccess(topicKey: string, studentId: string): Promise<QuizAccessGrant> {
+    const snapshot = this.load();
+    const actor = this.getActor(snapshot);
+    this.assertRole(actor, ['tutor', 'admin'], 'Tylko korepetytor może przyznawać dostęp do fiszek.');
+
+    const existing = snapshot.quizAccessGrants.find(
+      (g) => g.topicKey === topicKey && g.studentId === studentId,
+    );
+    if (existing) return existing;
+
+    const grant: QuizAccessGrant = {
+      id: makeId('qgrant'),
+      topicKey,
+      studentId,
+      grantedBy: actor.id,
+      grantedAt: new Date().toISOString(),
+    };
+    snapshot.quizAccessGrants = [...snapshot.quizAccessGrants, grant];
+
+    snapshot.accessRequests = snapshot.accessRequests.map((req) =>
+      req.resourceType === 'quiz' &&
+      req.topicKey === topicKey &&
+      req.studentId === studentId &&
+      req.status === 'pending'
+        ? { ...req, status: 'approved', resolvedAt: new Date().toISOString() }
+        : req,
+    );
+
+    const student = snapshot.users.find((u) => u.id === studentId);
+    this.pushLog(
+      snapshot,
+      actor,
+      'access',
+      'Przyznano dostęp do fiszek',
+      `${student?.name ?? studentId} → ${topicKey}.`,
+    );
+    this.save(snapshot);
+    return grant;
+  }
+
+  async revokeQuizAccess(topicKey: string, studentId: string): Promise<void> {
+    const snapshot = this.load();
+    const actor = this.getActor(snapshot);
+    this.assertRole(actor, ['tutor', 'admin'], 'Tylko korepetytor może odbierać dostęp do fiszek.');
+    snapshot.quizAccessGrants = snapshot.quizAccessGrants.filter(
+      (g) => !(g.topicKey === topicKey && g.studentId === studentId),
+    );
+    const student = snapshot.users.find((u) => u.id === studentId);
+    this.pushLog(
+      snapshot,
+      actor,
+      'access',
+      'Odebrano dostęp do fiszek',
+      `${student?.name ?? studentId} stracił(a) dostęp do fiszek: ${topicKey}.`,
+    );
+    this.save(snapshot);
+  }
+
+  async requestQuizAccess(topicKey: string, note?: string): Promise<AccessRequest> {
+    const snapshot = this.load();
+    const actor = this.getActor(snapshot);
+    this.assertRole(actor, ['student'], 'Tylko zalogowany uczeń może wysłać prośbę o dostęp do fiszek.');
+
+    const existingPending = snapshot.accessRequests.find(
+      (r) =>
+        r.resourceType === 'quiz' &&
+        r.topicKey === topicKey &&
+        r.studentId === actor.id &&
+        r.status === 'pending',
+    );
+    if (existingPending) return existingPending;
+
+    const req: AccessRequest = {
+      id: makeId('req-quiz'),
+      resourceType: 'quiz',
+      topicKey,
+      studentId: actor.id,
+      status: 'pending',
+      note: note?.trim() || undefined,
+      createdAt: new Date().toISOString(),
+    };
+    snapshot.accessRequests = [req, ...snapshot.accessRequests];
+    this.pushLog(
+      snapshot,
+      actor,
+      'access',
+      'Wysłano prośbę o dostęp do fiszek',
+      `${actor.name} prosi o odblokowanie fiszek: ${topicKey}.`,
+    );
+    this.save(snapshot);
+    return req;
+  }
+
+  async listAccessRequests(): Promise<AccessRequest[]> {
+    return this.load().accessRequests;
   }
 
   async resolveAccessRequest(
@@ -400,28 +573,47 @@ export class DemoRepository implements PlatformRepository {
     target.resolvedAt = new Date().toISOString();
 
     if (decision === 'approved') {
-      const already = snapshot.accessGrants.some(
-        (g) => g.materialId === target.materialId && g.studentId === target.studentId,
-      );
-      if (!already) {
-        snapshot.accessGrants.push({
-          id: makeId('grant'),
-          materialId: target.materialId,
-          studentId: target.studentId,
-          grantedBy: actor.id,
-          grantedAt: new Date().toISOString(),
-        });
+      if (target.resourceType === 'material' && target.materialId) {
+        const already = snapshot.accessGrants.some(
+          (g) => g.materialId === target.materialId && g.studentId === target.studentId,
+        );
+        if (!already) {
+          snapshot.accessGrants.push({
+            id: makeId('grant'),
+            materialId: target.materialId,
+            studentId: target.studentId,
+            grantedBy: actor.id,
+            grantedAt: new Date().toISOString(),
+          });
+        }
+      } else if (target.resourceType === 'quiz' && target.topicKey) {
+        const already = snapshot.quizAccessGrants.some(
+          (g) => g.topicKey === target.topicKey && g.studentId === target.studentId,
+        );
+        if (!already) {
+          snapshot.quizAccessGrants.push({
+            id: makeId('qgrant'),
+            topicKey: target.topicKey,
+            studentId: target.studentId,
+            grantedBy: actor.id,
+            grantedAt: new Date().toISOString(),
+          });
+        }
       }
     }
 
-    const material = snapshot.materials.find((m) => m.id === target.materialId);
     const student = snapshot.users.find((u) => u.id === target.studentId);
+    const what =
+      target.resourceType === 'material'
+        ? snapshot.materials.find((m) => m.id === target.materialId)?.title ?? target.materialId
+        : `fiszki (${target.topicKey})`;
+
     this.pushLog(
       snapshot,
       actor,
       'access',
       decision === 'approved' ? 'Zaakceptowano prośbę o dostęp' : 'Odrzucono prośbę o dostęp',
-      `${student?.name ?? target.studentId} — „${material?.title ?? target.materialId}”.`,
+      `${student?.name ?? target.studentId} — ${what}.`,
     );
     this.save(snapshot);
     return target;
@@ -436,9 +628,19 @@ export class DemoRepository implements PlatformRepository {
   async saveQuizResult(topicKey: string, accuracy: number, xpEarned: number): Promise<QuizProgress> {
     const snapshot = this.load();
     const actor = this.getActor(snapshot);
-    const userId = actor.id === 'guest' ? 'guest' : actor.id;
+    if (actor.role === 'guest') {
+      throw new Error('Fiszki i powtórki są dostępne wyłącznie dla zalogowanych użytkowników.');
+    }
+    const allowed =
+      actor.role === 'tutor' ||
+      actor.role === 'admin' ||
+      snapshot.quizAccessGrants.some((g) => g.topicKey === topicKey && g.studentId === actor.id);
+    if (!allowed) {
+      throw new Error('Nie masz jeszcze przyznanego dostępu do fiszek dla tego tematu.');
+    }
+
     const existing = snapshot.quizProgress.find(
-      (p) => p.userId === userId && p.topicKey === topicKey,
+      (p) => p.userId === actor.id && p.topicKey === topicKey,
     );
 
     let updated: QuizProgress;
@@ -451,11 +653,11 @@ export class DemoRepository implements PlatformRepository {
         lastCompletedAt: new Date().toISOString(),
       };
       snapshot.quizProgress = snapshot.quizProgress.map((p) =>
-        p.userId === userId && p.topicKey === topicKey ? updated : p,
+        p.userId === actor.id && p.topicKey === topicKey ? updated : p,
       );
     } else {
       updated = {
-        userId,
+        userId: actor.id,
         topicKey,
         bestAccuracy: accuracy,
         xpEarned,
@@ -469,7 +671,7 @@ export class DemoRepository implements PlatformRepository {
       snapshot,
       actor,
       'quiz',
-      'Ukończono sesję powtórkową',
+      'Ukończono sesję fiszek',
       `Temat: ${topicKey}, wynik pierwszej próby: ${accuracy}%, zdobyte XP: +${xpEarned}.`,
     );
     this.save(snapshot);

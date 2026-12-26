@@ -15,7 +15,9 @@ import type {
   AccessRequest,
   AuditLogEntry,
   CreateMaterialInput,
+  CreateStudentInput,
   Material,
+  QuizAccessGrant,
   QuizProgress,
   UserProfile,
   UserRole,
@@ -32,9 +34,12 @@ interface PlatformContextValue {
   isReady: boolean;
   currentUser: UserProfile;
   users: UserProfile[];
+  tutors: UserProfile[];
   students: UserProfile[];
+  myStudents: UserProfile[];
   materials: Material[];
   accessGrants: AccessGrant[];
+  quizAccessGrants: QuizAccessGrant[];
   accessRequests: AccessRequest[];
   quizProgress: QuizProgress[];
   auditLogs: AuditLogEntry[];
@@ -49,7 +54,9 @@ interface PlatformContextValue {
   canAccessTutorPanel: boolean;
   canAccessAdminPanel: boolean;
   hasAccessToMaterial: (materialId: string) => boolean;
+  hasAccessToQuiz: (topicKey: string) => boolean;
   getStudentRequestForMaterial: (materialId: string) => AccessRequest | undefined;
+  getStudentRequestForQuiz: (topicKey: string) => AccessRequest | undefined;
   getQuizProgressForTopic: (topicKey: string) => QuizProgress | undefined;
   totalXpForCurrentUser: number;
 
@@ -58,6 +65,7 @@ interface PlatformContextValue {
   signInWithGoogle: () => Promise<void>;
   signInWithEmail: (email: string, password: string) => Promise<void>;
   signOut: () => Promise<void>;
+  addStudent: (input: CreateStudentInput) => Promise<UserProfile | undefined>;
   updateUserRole: (userId: string, newRole: UserRole) => Promise<void>;
   createMaterial: (input: CreateMaterialInput) => Promise<Material | undefined>;
   updateMaterial: (id: string, patch: Partial<CreateMaterialInput>) => Promise<Material | undefined>;
@@ -66,6 +74,9 @@ interface PlatformContextValue {
   grantAccess: (materialId: string, studentId: string) => Promise<void>;
   revokeAccess: (materialId: string, studentId: string) => Promise<void>;
   requestAccess: (materialId: string, note?: string) => Promise<void>;
+  grantQuizAccess: (topicKey: string, studentId: string) => Promise<void>;
+  revokeQuizAccess: (topicKey: string, studentId: string) => Promise<void>;
+  requestQuizAccess: (topicKey: string, note?: string) => Promise<void>;
   resolveAccessRequest: (requestId: string, decision: 'approved' | 'rejected') => Promise<void>;
   saveQuizResult: (topicKey: string, accuracy: number, xpEarned: number) => Promise<void>;
   resetDemoData: () => Promise<void>;
@@ -79,6 +90,7 @@ export function PlatformProvider({ children }: { children: ReactNode }) {
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [materials, setMaterials] = useState<Material[]>([]);
   const [accessGrants, setAccessGrants] = useState<AccessGrant[]>([]);
+  const [quizAccessGrants, setQuizAccessGrants] = useState<QuizAccessGrant[]>([]);
   const [accessRequests, setAccessRequests] = useState<AccessRequest[]>([]);
   const [quizProgress, setQuizProgress] = useState<QuizProgress[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
@@ -100,18 +112,21 @@ export function PlatformProvider({ children }: { children: ReactNode }) {
 
   const refreshState = useCallback(async () => {
     const user = await platformRepository.getCurrentUser();
-    const [allUsers, allMaterials, allGrants, allRequests, allProgress] = await Promise.all([
-      platformRepository.listUsers().catch(() => [user]),
-      platformRepository.listMaterials().catch(() => []),
-      platformRepository.listAccessGrants().catch(() => []),
-      platformRepository.listAccessRequests().catch(() => []),
-      platformRepository.listQuizProgress().catch(() => []),
-    ]);
+    const [allUsers, allMaterials, allGrants, allQuizGrants, allRequests, allProgress] =
+      await Promise.all([
+        platformRepository.listUsers().catch(() => [user]),
+        platformRepository.listMaterials().catch(() => []),
+        platformRepository.listAccessGrants().catch(() => []),
+        platformRepository.listQuizAccessGrants().catch(() => []),
+        platformRepository.listAccessRequests().catch(() => []),
+        platformRepository.listQuizProgress().catch(() => []),
+      ]);
 
     setCurrentUser(user);
     setUsers(allUsers);
     setMaterials(allMaterials);
     setAccessGrants(allGrants);
+    setQuizAccessGrants(allQuizGrants);
     setAccessRequests(allRequests);
     setQuizProgress(allProgress);
 
@@ -149,7 +164,15 @@ export function PlatformProvider({ children }: { children: ReactNode }) {
   const canAccessTutorPanel = currentUser.role === 'tutor';
   const canAccessAdminPanel = currentUser.role === 'admin';
 
+  const tutors = useMemo(() => users.filter((u) => u.role === 'tutor'), [users]);
   const students = useMemo(() => users.filter((u) => u.role === 'student'), [users]);
+  const myStudents = useMemo(
+    () =>
+      currentUser.role === 'tutor'
+        ? students.filter((s) => s.assignedTutorId === currentUser.id)
+        : students,
+    [currentUser, students],
+  );
 
   const hasAccessToMaterial = useCallback(
     (materialId: string) => {
@@ -160,11 +183,38 @@ export function PlatformProvider({ children }: { children: ReactNode }) {
     [accessGrants, currentUser],
   );
 
+  const hasAccessToQuiz = useCallback(
+    (topicKey: string) => {
+      if (currentUser.role === 'tutor' || currentUser.role === 'admin') return true;
+      if (currentUser.role === 'guest') return false;
+      return quizAccessGrants.some(
+        (g) => g.topicKey === topicKey && g.studentId === currentUser.id,
+      );
+    },
+    [quizAccessGrants, currentUser],
+  );
+
   const getStudentRequestForMaterial = useCallback(
     (materialId: string) => {
       if (currentUser.role !== 'student') return undefined;
       return accessRequests.find(
-        (r) => r.materialId === materialId && r.studentId === currentUser.id,
+        (r) =>
+          r.resourceType === 'material' &&
+          r.materialId === materialId &&
+          r.studentId === currentUser.id,
+      );
+    },
+    [accessRequests, currentUser],
+  );
+
+  const getStudentRequestForQuiz = useCallback(
+    (topicKey: string) => {
+      if (currentUser.role !== 'student') return undefined;
+      return accessRequests.find(
+        (r) =>
+          r.resourceType === 'quiz' &&
+          r.topicKey === topicKey &&
+          r.studentId === currentUser.id,
       );
     },
     [accessRequests, currentUser],
@@ -217,6 +267,12 @@ export function PlatformProvider({ children }: { children: ReactNode }) {
     await runAction(() => platformRepository.signOut(), 'Wylogowano. Widok przełączono na Gościa.');
   }, [runAction]);
 
+  const addStudent = useCallback(
+    (input: CreateStudentInput) =>
+      runAction(() => platformRepository.addStudent(input), 'Dodano nowego ucznia do listy.'),
+    [runAction],
+  );
+
   const updateUserRole = useCallback(
     async (userId: string, newRole: UserRole) => {
       await runAction(
@@ -268,7 +324,7 @@ export function PlatformProvider({ children }: { children: ReactNode }) {
     async (materialId: string, studentId: string) => {
       await runAction(
         () => platformRepository.grantAccess(materialId, studentId),
-        'Przyznano dostęp uczniowi.',
+        'Przyznano dostęp do materiału.',
       );
     },
     [runAction],
@@ -288,7 +344,37 @@ export function PlatformProvider({ children }: { children: ReactNode }) {
     async (materialId: string, note?: string) => {
       await runAction(
         () => platformRepository.requestAccess(materialId, note),
-        'Prośba o dostęp została wysłana do korepetytora.',
+        'Prośba o dostęp do materiału została wysłana.',
+      );
+    },
+    [runAction],
+  );
+
+  const grantQuizAccess = useCallback(
+    async (topicKey: string, studentId: string) => {
+      await runAction(
+        () => platformRepository.grantQuizAccess(topicKey, studentId),
+        'Odblokowano fiszki i powtórki dla ucznia.',
+      );
+    },
+    [runAction],
+  );
+
+  const revokeQuizAccess = useCallback(
+    async (topicKey: string, studentId: string) => {
+      await runAction(
+        () => platformRepository.revokeQuizAccess(topicKey, studentId),
+        'Zablokowano fiszki dla ucznia.',
+      );
+    },
+    [runAction],
+  );
+
+  const requestQuizAccess = useCallback(
+    async (topicKey: string, note?: string) => {
+      await runAction(
+        () => platformRepository.requestQuizAccess(topicKey, note),
+        'Prośba o dostęp do fiszek została wysłana.',
       );
     },
     [runAction],
@@ -298,7 +384,7 @@ export function PlatformProvider({ children }: { children: ReactNode }) {
     async (requestId: string, decision: 'approved' | 'rejected') => {
       await runAction(
         () => platformRepository.resolveAccessRequest(requestId, decision),
-        decision === 'approved' ? 'Prośba zaakceptowana — plik odblokowany!' : 'Prośba została odrzucona.',
+        decision === 'approved' ? 'Prośba zaakceptowana — dostęp odblokowany!' : 'Prośba została odrzucona.',
       );
     },
     [runAction],
@@ -314,7 +400,7 @@ export function PlatformProvider({ children }: { children: ReactNode }) {
   const resetDemoData = useCallback(async () => {
     await runAction(
       () => platformRepository.resetDemoData(),
-      'Przywrócono początkowe dane testowe (seed).',
+      'Przywrócono początkowe dane testowe (seed v2).',
     );
   }, [runAction]);
 
@@ -323,9 +409,12 @@ export function PlatformProvider({ children }: { children: ReactNode }) {
     isReady,
     currentUser,
     users,
+    tutors,
     students,
+    myStudents,
     materials,
     accessGrants,
+    quizAccessGrants,
     accessRequests,
     quizProgress,
     auditLogs,
@@ -338,13 +427,16 @@ export function PlatformProvider({ children }: { children: ReactNode }) {
     canAccessTutorPanel,
     canAccessAdminPanel,
     hasAccessToMaterial,
+    hasAccessToQuiz,
     getStudentRequestForMaterial,
+    getStudentRequestForQuiz,
     getQuizProgressForTopic,
     totalXpForCurrentUser,
     switchDemoUser,
     signInWithGoogle,
     signInWithEmail,
     signOut,
+    addStudent,
     updateUserRole,
     createMaterial,
     updateMaterial,
@@ -353,6 +445,9 @@ export function PlatformProvider({ children }: { children: ReactNode }) {
     grantAccess,
     revokeAccess,
     requestAccess,
+    grantQuizAccess,
+    revokeQuizAccess,
+    requestQuizAccess,
     resolveAccessRequest,
     saveQuizResult,
     resetDemoData,

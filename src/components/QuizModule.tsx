@@ -1,15 +1,20 @@
-import { useState } from 'react';
+import { useState, type FormEvent } from 'react';
 import {
   ArrowRight,
   CheckCircle2,
+  Clock,
   Flame,
+  Lock,
+  LogIn,
   RefreshCcw,
+  Send,
   Sparkles,
   Trophy,
   XCircle,
 } from 'lucide-react';
 import { usePlatform } from '../context/PlatformContext';
 import type { QuizQuestion } from '../types/domain';
+import { ModalDialog } from './ModalDialog';
 
 interface QuizModuleProps {
   topicKey: string;
@@ -26,8 +31,22 @@ const QUESTION_TYPE_LABELS: Record<QuizQuestion['type'], string> = {
 };
 
 export function QuizModule({ topicKey, topicTitle, questions }: QuizModuleProps) {
-  const { getQuizProgressForTopic, saveQuizResult } = usePlatform();
+  const {
+    isAuthenticated,
+    hasAccessToQuiz,
+    getStudentRequestForQuiz,
+    getQuizProgressForTopic,
+    requestQuizAccess,
+    saveQuizResult,
+    openLoginDialog,
+  } = usePlatform();
+
   const saved = getQuizProgressForTopic(topicKey);
+  const unlocked = hasAccessToQuiz(topicKey);
+  const existingRequest = getStudentRequestForQuiz(topicKey);
+
+  const [requestOpen, setRequestOpen] = useState(false);
+  const [note, setNote] = useState('');
 
   const [phase, setPhase] = useState<QuizPhase>('intro');
   const [round, setRound] = useState<'main' | 'retry'>('main');
@@ -44,6 +63,150 @@ export function QuizModule({ topicKey, topicTitle, questions }: QuizModuleProps)
 
   if (questions.length === 0) return null;
 
+  const handleRequestSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    await requestQuizAccess(topicKey, note);
+    setNote('');
+    setRequestOpen(false);
+  };
+
+  // === Blokada dla Gościa ===
+  if (!isAuthenticated) {
+    return (
+      <section
+        aria-labelledby="quiz-module-heading"
+        className="rounded-3xl border border-line bg-surface p-6 shadow-xs sm:p-7"
+      >
+        <div className="flex flex-col items-start gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="space-y-1.5">
+            <p className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-burgundy">
+              <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Fiszki zablokowane dla gości</span>
+            </p>
+            <h2 id="quiz-module-heading" className="font-display text-2xl font-bold text-ink">
+              Fiszki i powtórki: {topicTitle}
+            </h2>
+            <p className="text-sm text-ink-muted">
+              Zaloguj się jako uczeń i uzyskaj dostęp od korepetytora, aby uruchomić fiszki i
+              powtórki.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={openLoginDialog}
+            className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-xl bg-burgundy px-5 py-2.5 text-sm font-bold text-white hover:bg-burgundy-dark"
+          >
+            <LogIn className="h-4 w-4" aria-hidden="true" />
+            <span>Zaloguj się</span>
+          </button>
+        </div>
+      </section>
+    );
+  }
+
+  // === Blokada dla ucznia bez przyznanego dostępu do fiszek ===
+  if (!unlocked) {
+    return (
+      <>
+        <section
+          aria-labelledby="quiz-module-heading"
+          className="rounded-3xl border border-burgundy/35 bg-surface p-6 shadow-xs sm:p-7"
+        >
+          <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center gap-2">
+                {existingRequest?.status === 'pending' ? (
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-border/60 bg-amber-soft px-3 py-1 text-xs font-bold text-amber-950">
+                    <Clock className="h-3.5 w-3.5 text-amber-demo" aria-hidden="true" />
+                    <span>Prośba o dostęp do fiszek wysłana — oczekuje</span>
+                  </span>
+                ) : existingRequest?.status === 'rejected' ? (
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-burgundy/40 bg-burgundy-soft px-3 py-1 text-xs font-bold text-burgundy-dark">
+                    <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Poprzednia prośba o fiszki została odrzucona</span>
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-burgundy/40 bg-burgundy-soft px-3 py-1 text-xs font-bold text-burgundy-dark">
+                    <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Fiszki zablokowane — wymagany dostęp od korepetytora</span>
+                  </span>
+                )}
+              </div>
+
+              <h2 id="quiz-module-heading" className="font-display text-2xl font-bold text-ink">
+                Fiszki i powtórki: {topicTitle}
+              </h2>
+              <p className="max-w-2xl text-sm leading-relaxed text-ink-muted">
+                Zestaw obejmuje {questions.length} pytania (wybór, uzupełnianie luk i poprawa błędu)
+                wraz z pętlą powtórki błędów. Aby rozpocząć naukę, poproś swoją korepetytorkę
+                (Oliwię, Martynę lub Monikę) o odblokowanie tych fiszek.
+              </p>
+            </div>
+
+            {existingRequest?.status !== 'pending' ? (
+              <button
+                type="button"
+                onClick={() => setRequestOpen(true)}
+                className="inline-flex min-h-12 shrink-0 items-center justify-center gap-2 rounded-xl bg-burgundy px-5 py-3 text-sm font-bold text-white hover:bg-burgundy-dark"
+              >
+                <Send className="h-4 w-4" aria-hidden="true" />
+                <span>Poproś o dostęp do fiszek</span>
+              </button>
+            ) : (
+              <p className="max-w-xs text-xs font-medium text-ink-muted">
+                Przełącz się na konto korepetytora w pasku u góry, aby zatwierdzić prośbę.
+              </p>
+            )}
+          </div>
+        </section>
+
+        <ModalDialog
+          open={requestOpen}
+          onClose={() => setRequestOpen(false)}
+          title="Poproś o dostęp do fiszek"
+          description={`Temat: ${topicTitle}`}
+        >
+          <form onSubmit={(e) => void handleRequestSubmit(e)} className="space-y-4">
+            <div>
+              <label
+                htmlFor={`quiz-req-note-${topicKey}`}
+                className="mb-1 block text-sm font-semibold text-ink"
+              >
+                Krótka wiadomość do korepetytora (opcjonalnie)
+              </label>
+              <textarea
+                id={`quiz-req-note-${topicKey}`}
+                rows={3}
+                autoFocus
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                placeholder="Np. Chciałbym poćwiczyć ten temat przed najbliższymi zajęciami."
+                className="w-full rounded-lg border border-line bg-surface p-3 text-sm text-ink"
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setRequestOpen(false)}
+                className="min-h-10 rounded-lg border border-line bg-surface px-4 py-2 text-sm font-semibold text-ink hover:bg-paper-strong"
+              >
+                Anuluj
+              </button>
+              <button
+                type="submit"
+                className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-burgundy px-4 py-2 text-sm font-semibold text-white hover:bg-burgundy-dark"
+              >
+                <Send className="h-4 w-4" aria-hidden="true" />
+                <span>Wyślij prośbę</span>
+              </button>
+            </div>
+          </form>
+        </ModalDialog>
+      </>
+    );
+  }
+
+  // === Pełny aktywny moduł fiszek i powtórek ===
   const current = queue[currentIndex];
   const totalInQueue = queue.length;
   const progressValue = answered ? currentIndex + 1 : currentIndex;
@@ -112,7 +275,6 @@ export function QuizModule({ topicKey, topicTitle, questions }: QuizModuleProps)
       if (round === 'main') {
         setPhase('retry-interlude');
       } else {
-        // W rundzie powtórkowej powtarzamy pozostałe błędne pytania, aż wszystkie będą poprawne
         setQueue(retryQueue);
         setRetryQueue([]);
         setCurrentIndex(0);
@@ -120,7 +282,6 @@ export function QuizModule({ topicKey, topicTitle, questions }: QuizModuleProps)
       return;
     }
 
-    // Koniec całej sesji — zapisz wynik w repozytorium
     const accuracy = Math.round((firstTryCorrect / questions.length) * 100);
     const bonusXp = accuracy === 100 ? 15 : 5;
     const totalSessionXp = earnedXp + bonusXp;
@@ -148,7 +309,7 @@ export function QuizModule({ topicKey, topicTitle, questions }: QuizModuleProps)
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <div>
           <p className="text-xs font-bold uppercase tracking-wider text-sage">
-            Moduł powtórek · styl Duolingo
+            Fiszki i powtórki · styl Duolingo
           </p>
           <h2 id="quiz-module-heading" className="font-display text-2xl font-bold text-ink">
             Szybka sesja: {topicTitle}
@@ -177,7 +338,6 @@ export function QuizModule({ topicKey, topicTitle, questions }: QuizModuleProps)
         </div>
       </div>
 
-      {/* Ekran startowy */}
       {phase === 'intro' ? (
         <div className="grid gap-5 rounded-2xl border border-dashed border-line bg-paper p-5 sm:grid-cols-[1fr_auto] sm:items-center">
           <div className="space-y-2">
@@ -198,13 +358,12 @@ export function QuizModule({ topicKey, topicTitle, questions }: QuizModuleProps)
             onClick={startSession}
             className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-sage px-6 py-3 text-sm font-bold text-white shadow-xs transition-transform hover:bg-sage-dark active:translate-y-px"
           >
-            <span>{saved ? 'Powtórz sesję' : 'Rozpocznij powtórkę'}</span>
+            <span>{saved ? 'Powtórz sesję' : 'Rozpocznij fiszki'}</span>
             <ArrowRight className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
       ) : null}
 
-      {/* Ekran przejściowy do powtórki błędów */}
       {phase === 'retry-interlude' ? (
         <div className="space-y-4 rounded-2xl border border-amber-border/60 bg-amber-soft/70 p-6 text-center">
           <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-amber-demo text-white">
@@ -228,7 +387,6 @@ export function QuizModule({ topicKey, topicTitle, questions }: QuizModuleProps)
         </div>
       ) : null}
 
-      {/* Aktywne pytanie */}
       {phase === 'active' && current ? (
         <div className="space-y-5">
           <div className="space-y-2">
@@ -254,7 +412,6 @@ export function QuizModule({ topicKey, topicTitle, questions }: QuizModuleProps)
               {current.prompt}
             </h3>
 
-            {/* Typ: error-fix */}
             {current.type === 'error-fix' ? (
               <div className="rounded-xl border border-burgundy/40 bg-burgundy-soft p-4">
                 <p className="mb-1 text-xs font-bold uppercase tracking-wider text-burgundy-dark">
@@ -264,7 +421,6 @@ export function QuizModule({ topicKey, topicTitle, questions }: QuizModuleProps)
               </div>
             ) : null}
 
-            {/* Typ: cloze */}
             {current.type === 'cloze' ? (
               <div className="space-y-4">
                 <div className="rounded-xl border border-line bg-paper p-4 text-base leading-relaxed text-ink">
@@ -317,7 +473,6 @@ export function QuizModule({ topicKey, topicTitle, questions }: QuizModuleProps)
                 </div>
               </div>
             ) : (
-              /* Typy: choice i error-fix */
               <div className="grid gap-2.5" role="group" aria-label="Dostępne odpowiedzi">
                 {current.options.map((opt, idx) => {
                   const active = selectedIndex === idx;
@@ -359,7 +514,6 @@ export function QuizModule({ topicKey, topicTitle, questions }: QuizModuleProps)
             )}
           </div>
 
-          {/* Feedback w live region */}
           <div aria-live="polite" className="min-h-4">
             {answered ? (
               <div
@@ -378,9 +532,7 @@ export function QuizModule({ topicKey, topicTitle, questions }: QuizModuleProps)
                   ) : (
                     <>
                       <XCircle className="h-5 w-5 shrink-0" aria-hidden="true" />
-                      <span>
-                        Nie tym razem — to pytanie wróci na końcu w powtórce błędów.
-                      </span>
+                      <span>Nie tym razem — to pytanie wróci na końcu w powtórce błędów.</span>
                     </>
                   )}
                 </p>
@@ -434,16 +586,13 @@ export function QuizModule({ topicKey, topicTitle, questions }: QuizModuleProps)
         </div>
       ) : null}
 
-      {/* Ekran podsumowania */}
       {phase === 'summary' ? (
         <div className="space-y-5 rounded-2xl border border-sage/50 bg-sage-soft/70 p-6 text-center">
           <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-sage text-white shadow-xs">
             <Trophy className="h-7 w-7" aria-hidden="true" />
           </div>
           <div>
-            <h3 className="font-display text-2xl font-bold text-ink">
-              Sesja ukończona!
-            </h3>
+            <h3 className="font-display text-2xl font-bold text-ink">Sesja ukończona!</h3>
             <p className="mt-1 text-sm text-ink-muted">
               Wszystkie pytania (w tym ewentualne powtórki błędów) zostały opanowane poprawnie.
             </p>

@@ -5,77 +5,68 @@ import {
   BookOpen,
   ChevronDown,
   FileText,
+  Lock,
   Search,
   Sparkles,
   Trophy,
 } from 'lucide-react';
+import { GuestGate } from '../components/GuestGate';
 import { usePlatform } from '../context/PlatformContext';
 import { EPOCHS, READINGS } from '../data/epochsAndReadings';
 import { GRAMMAR_TOPICS } from '../data/grammarTopics';
-import type { CurriculumScope, SchoolLevel } from '../types/domain';
+import type { CurriculumScope } from '../types/domain';
 
 type CategoryTab = 'epoki' | 'gramatyka';
 
 const SCOPE_LABELS: Record<CurriculumScope, string> = {
   podstawowy: 'Podstawowy',
   rozszerzony: 'Rozszerzony',
-  e8: 'Egzamin E8',
 };
 
 export function CatalogPage() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const initialLevel: SchoolLevel = searchParams.get('poziom') === 'sp' ? 'sp' : 'lo';
   const initialCat: CategoryTab =
     searchParams.get('kategoria') === 'gramatyka' ? 'gramatyka' : 'epoki';
+  const paramScope = searchParams.get('zakres');
+  const initialScope: 'all' | CurriculumScope =
+    paramScope === 'podstawowy' || paramScope === 'rozszerzony' ? paramScope : 'all';
 
-  const [level, setLevel] = useState<SchoolLevel>(initialLevel);
   const [category, setCategory] = useState<CategoryTab>(initialCat);
-  const [scopeFilter, setScopeFilter] = useState<'all' | 'podstawowy' | 'rozszerzony'>('all');
+  const [scopeFilter, setScopeFilter] = useState<'all' | CurriculumScope>(initialScope);
   const [query, setQuery] = useState('');
 
-  const { materials, getQuizProgressForTopic, hasAccessToMaterial, isAuthenticated } =
-    usePlatform();
+  const {
+    isAuthenticated,
+    materials,
+    getQuizProgressForTopic,
+    hasAccessToMaterial,
+    hasAccessToQuiz,
+  } = usePlatform();
 
   useEffect(() => {
     document.title = 'Katalog lektur i gramatyki | Polski z Klasą';
   }, []);
 
   useEffect(() => {
-    const paramLevel = searchParams.get('poziom');
-    if (paramLevel === 'sp' || paramLevel === 'lo') {
-      setLevel(paramLevel);
-      setScopeFilter('all');
-    }
     const paramCat = searchParams.get('kategoria');
     if (paramCat === 'epoki' || paramCat === 'gramatyka') {
       setCategory(paramCat);
     }
+    const nextScope = searchParams.get('zakres');
+    if (nextScope === 'podstawowy' || nextScope === 'rozszerzony') {
+      setScopeFilter(nextScope);
+    }
   }, [searchParams]);
 
-  const changeLevel = (next: SchoolLevel) => {
-    setLevel(next);
-    setScopeFilter('all');
-    setSearchParams({ poziom: next, kategoria: category }, { replace: true });
-  };
-
-  const changeCategory = (next: CategoryTab) => {
-    setCategory(next);
-    setSearchParams({ poziom: level, kategoria: next }, { replace: true });
-  };
-
+  const sortedEpochs = useMemo(() => [...EPOCHS].sort((a, b) => a.order - b.order), []);
   const normalizedQuery = query.trim().toLowerCase();
-
-  const levelEpochs = useMemo(
-    () => EPOCHS.filter((e) => e.level === level).sort((a, b) => a.order - b.order),
-    [level],
-  );
 
   const filteredReadingsByEpoch = useMemo(() => {
     const map = new Map<string, typeof READINGS>();
-    for (const epoch of levelEpochs) {
+    for (const epoch of sortedEpochs) {
       const items = READINGS.filter((r) => {
         if (r.epochId !== epoch.id) return false;
-        if (level === 'lo' && scopeFilter !== 'all' && r.scope !== scopeFilter) return false;
+        if (scopeFilter !== 'all' && r.scope !== scopeFilter) return false;
         if (!normalizedQuery) return true;
         return (
           r.title.toLowerCase().includes(normalizedQuery) ||
@@ -86,13 +77,12 @@ export function CatalogPage() {
       if (items.length > 0) map.set(epoch.id, items);
     }
     return map;
-  }, [level, levelEpochs, normalizedQuery, scopeFilter]);
+  }, [sortedEpochs, normalizedQuery, scopeFilter]);
 
   const filteredGrammar = useMemo(
     () =>
       GRAMMAR_TOPICS.filter((g) => {
-        if (g.level !== level) return false;
-        if (level === 'lo' && scopeFilter !== 'all' && g.scope !== scopeFilter) return false;
+        if (scopeFilter !== 'all' && g.scope !== scopeFilter) return false;
         if (!normalizedQuery) return true;
         return (
           g.title.toLowerCase().includes(normalizedQuery) ||
@@ -100,16 +90,35 @@ export function CatalogPage() {
           g.shortSummary.toLowerCase().includes(normalizedQuery)
         );
       }),
-    [level, normalizedQuery, scopeFilter],
+    [normalizedQuery, scopeFilter],
   );
+
+  // Gość nie ma dostępu do katalogu materiałów i fiszek
+  if (!isAuthenticated) {
+    return <GuestGate />;
+  }
+
+  const changeCategory = (next: CategoryTab) => {
+    setCategory(next);
+    setSearchParams(
+      scopeFilter === 'all' ? { kategoria: next } : { kategoria: next, zakres: scopeFilter },
+      { replace: true },
+    );
+  };
+
+  const changeScope = (next: 'all' | CurriculumScope) => {
+    setScopeFilter(next);
+    setSearchParams(
+      next === 'all' ? { kategoria: category } : { kategoria: category, zakres: next },
+      { replace: true },
+    );
+  };
 
   const getMaterialStats = (targetType: 'reading' | 'grammar', targetId: string) => {
     const linked = materials.filter(
       (m) => m.targetType === targetType && m.targetId === targetId,
     );
-    const unlockedCount = isAuthenticated
-      ? linked.filter((m) => hasAccessToMaterial(m.id)).length
-      : 0;
+    const unlockedCount = linked.filter((m) => hasAccessToMaterial(m.id)).length;
     return { total: linked.length, unlocked: unlockedCount };
   };
 
@@ -117,50 +126,20 @@ export function CatalogPage() {
     <div className="mx-auto max-w-7xl space-y-8 px-4 py-8 sm:py-10">
       <div className="space-y-3">
         <p className="text-xs font-bold uppercase tracking-wider text-burgundy">
-          Baza wiedzy i powtórek
+          Szkoła średnia · Liceum i Technikum
         </p>
         <h1 className="font-display text-3xl font-bold text-ink sm:text-4xl">
           Katalog epok, lektur i gramatyki
         </h1>
         <p className="max-w-3xl text-sm leading-relaxed text-ink-muted sm:text-base">
-          Wybierz poziom edukacji i dział. Przy każdej lekturze możesz rozwinąć krótkie
-          streszczenie, a następnie przejść do pełnej podstrony z plikami do pobrania i sesją
-          powtórkową w stylu Duolingo.
+          Rozwiń krótkie streszczenie przy lekturze lub przejdź do podstrony, aby pobrać udostępnione
+          materiały i ćwiczyć na fiszkach odblokowanych przez swoją korepetytorkę.
         </p>
       </div>
 
-      {/* Filtry poziomu, kategorii, zakresu i wyszukiwarka */}
+      {/* Filtry kategorii, zakresu i wyszukiwarka */}
       <div className="grid gap-4 rounded-2xl border border-line bg-surface p-4 shadow-xs sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-4">
-          {/* Poziom: LO vs SP */}
-          <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Poziom szkoły">
-            <button
-              type="button"
-              aria-pressed={level === 'lo'}
-              onClick={() => changeLevel('lo')}
-              className={`min-h-11 rounded-xl border px-4 py-2 text-sm font-bold transition-colors ${
-                level === 'lo'
-                  ? 'border-ink bg-ink text-paper'
-                  : 'border-line bg-paper text-ink hover:bg-paper-strong'
-              }`}
-            >
-              Szkoła średnia (LO / Technikum)
-            </button>
-            <button
-              type="button"
-              aria-pressed={level === 'sp'}
-              onClick={() => changeLevel('sp')}
-              className={`min-h-11 rounded-xl border px-4 py-2 text-sm font-bold transition-colors ${
-                level === 'sp'
-                  ? 'border-ink bg-ink text-paper'
-                  : 'border-line bg-paper text-ink hover:bg-paper-strong'
-              }`}
-            >
-              Szkoła podstawowa (SP / E8)
-            </button>
-          </div>
-
-          {/* Kategoria: Epoki vs Gramatyka */}
           <div
             className="flex flex-wrap items-center gap-2"
             role="group"
@@ -193,69 +172,64 @@ export function CatalogPage() {
               <span>Gramatyka i kultura języka</span>
             </button>
           </div>
+
+          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Zakres maturalny">
+            <span className="mr-1 text-xs font-bold uppercase tracking-wide text-ink-muted">
+              Zakres:
+            </span>
+            {(
+              [
+                { id: 'all', label: 'Wszystkie' },
+                { id: 'podstawowy', label: 'Podstawowy' },
+                { id: 'rozszerzony', label: 'Rozszerzony' },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                aria-pressed={scopeFilter === opt.id}
+                onClick={() => changeScope(opt.id)}
+                className={`min-h-9 rounded-full border px-3 py-1 text-xs font-semibold ${
+                  scopeFilter === opt.id
+                    ? 'border-burgundy bg-burgundy text-white'
+                    : 'border-line bg-paper text-ink hover:bg-paper-strong'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-end justify-between gap-4 border-t border-line pt-4">
-          <div className="w-full max-w-md">
-            <label htmlFor="catalog-search" className="mb-1 block text-xs font-bold uppercase tracking-wide text-ink-muted">
-              Szukaj po tytule, autorze lub motywie
-            </label>
-            <div className="relative">
-              <Search
-                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted"
-                aria-hidden="true"
-              />
-              <input
-                id="catalog-search"
-                type="search"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder={
-                  category === 'epoki'
-                    ? 'Np. Lalka, Mickiewicz, fatum...'
-                    : 'Np. przecinek, pleonazm, zdanie złożone...'
-                }
-                className="min-h-11 w-full rounded-lg border border-line bg-paper py-2 pl-9 pr-3 text-sm text-ink"
-              />
-            </div>
+        <div className="border-t border-line pt-4">
+          <label
+            htmlFor="catalog-search"
+            className="mb-1 block text-xs font-bold uppercase tracking-wide text-ink-muted"
+          >
+            Szukaj po tytule, autorze lub motywie
+          </label>
+          <div className="relative max-w-md">
+            <Search
+              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted"
+              aria-hidden="true"
+            />
+            <input
+              id="catalog-search"
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={
+                category === 'epoki'
+                  ? 'Np. Lalka, Mickiewicz, fatum...'
+                  : 'Np. przecinek, pleonazm, retoryka...'
+              }
+              className="min-h-11 w-full rounded-lg border border-line bg-paper py-2 pl-9 pr-3 text-sm text-ink"
+            />
           </div>
-
-          {level === 'lo' ? (
-            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Zakres maturalny">
-              <span className="mr-1 text-xs font-bold uppercase tracking-wide text-ink-muted">
-                Zakres:
-              </span>
-              {(
-                [
-                  { id: 'all', label: 'Wszystkie' },
-                  { id: 'podstawowy', label: 'Podstawowy' },
-                  { id: 'rozszerzony', label: 'Rozszerzony' },
-                ] as const
-              ).map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  aria-pressed={scopeFilter === opt.id}
-                  onClick={() => setScopeFilter(opt.id)}
-                  className={`min-h-9 rounded-full border px-3 py-1 text-xs font-semibold ${
-                    scopeFilter === opt.id
-                      ? 'border-burgundy bg-burgundy text-white'
-                      : 'border-line bg-paper text-ink hover:bg-paper-strong'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-          ) : (
-            <span className="rounded-full bg-sage-soft px-3 py-1.5 text-xs font-semibold text-sage-dark">
-              Zakres: Szkoła podstawowa · Egzamin ósmoklasisty (E8)
-            </span>
-          )}
         </div>
       </div>
 
-      {/* WIDOK 1: Epoki literackie -> lista lektur -> rozwijane streszczenie -> podstrona */}
+      {/* WIDOK 1: Epoki literackie */}
       {category === 'epoki' ? (
         filteredReadingsByEpoch.size === 0 ? (
           <div className="rounded-2xl border border-dashed border-line bg-surface p-10 text-center">
@@ -268,7 +242,7 @@ export function CatalogPage() {
           </div>
         ) : (
           <div className="space-y-10">
-            {levelEpochs.map((epoch) => {
+            {sortedEpochs.map((epoch) => {
               const items = filteredReadingsByEpoch.get(epoch.id);
               if (!items) return null;
 
@@ -309,7 +283,9 @@ export function CatalogPage() {
                   <div className="grid gap-4 md:grid-cols-2">
                     {items.map((reading) => {
                       const stats = getMaterialStats('reading', reading.id);
-                      const progress = getQuizProgressForTopic(`reading:${reading.id}`);
+                      const topicKey = `reading:${reading.id}`;
+                      const quizUnlocked = hasAccessToQuiz(topicKey);
+                      const progress = getQuizProgressForTopic(topicKey);
 
                       return (
                         <article
@@ -330,16 +306,13 @@ export function CatalogPage() {
                                 className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-bold ${
                                   reading.scope === 'rozszerzony'
                                     ? 'bg-burgundy-soft text-burgundy-dark'
-                                    : reading.scope === 'e8'
-                                      ? 'bg-sage-soft text-sage-dark'
-                                      : 'bg-paper-strong text-ink'
+                                    : 'bg-paper-strong text-ink'
                                 }`}
                               >
                                 {SCOPE_LABELS[reading.scope]}
                               </span>
                             </div>
 
-                            {/* Natywne <details> — bez nagłówków w <summary> (Modern Web Guidance) */}
                             <details className="reading-summary rounded-xl border border-line bg-paper/70 px-3.5 py-2.5">
                               <summary className="text-sm font-semibold text-ink">
                                 <ChevronDown
@@ -358,19 +331,26 @@ export function CatalogPage() {
                                 <FileText className="h-3.5 w-3.5 text-burgundy" aria-hidden="true" />
                                 {stats.total === 0
                                   ? 'Brak plików'
-                                  : isAuthenticated
-                                    ? `Pliki: ${stats.total} (dostęp: ${stats.unlocked})`
-                                    : `Pliki: ${stats.total}`}
+                                  : `Pliki: ${stats.unlocked}/${stats.total} odblok.`}
                               </span>
-                              {progress ? (
+                              {quizUnlocked ? (
                                 <span className="inline-flex items-center gap-1 font-semibold text-sage-dark">
-                                  <Trophy className="h-3.5 w-3.5" aria-hidden="true" />
-                                  Quiz: rekord {progress.bestAccuracy}%
+                                  {progress ? (
+                                    <>
+                                      <Trophy className="h-3.5 w-3.5" aria-hidden="true" />
+                                      <span>Fiszki: odblokowane (rekord {progress.bestAccuracy}%)</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                                      <span>Fiszki: odblokowane</span>
+                                    </>
+                                  )}
                                 </span>
                               ) : (
-                                <span className="inline-flex items-center gap-1">
-                                  <Sparkles className="h-3.5 w-3.5 text-sage" aria-hidden="true" />
-                                  Quiz gotowy (4 pytania)
+                                <span className="inline-flex items-center gap-1 font-semibold text-burgundy-dark">
+                                  <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                                  <span>Fiszki: zablokowane</span>
                                 </span>
                               )}
                             </div>
@@ -404,7 +384,9 @@ export function CatalogPage() {
           ) : (
             filteredGrammar.map((topic) => {
               const stats = getMaterialStats('grammar', topic.id);
-              const progress = getQuizProgressForTopic(`grammar:${topic.id}`);
+              const topicKey = `grammar:${topic.id}`;
+              const quizUnlocked = hasAccessToQuiz(topicKey);
+              const progress = getQuizProgressForTopic(topicKey);
 
               return (
                 <article
@@ -425,9 +407,7 @@ export function CatalogPage() {
                         className={`rounded-full px-2.5 py-1 text-xs font-bold ${
                           topic.scope === 'rozszerzony'
                             ? 'bg-burgundy-soft text-burgundy-dark'
-                            : topic.scope === 'e8'
-                              ? 'bg-sage-soft text-sage-dark'
-                              : 'bg-paper-strong text-ink'
+                            : 'bg-paper-strong text-ink'
                         }`}
                       >
                         {SCOPE_LABELS[topic.scope]}
@@ -455,19 +435,26 @@ export function CatalogPage() {
                         <FileText className="h-3.5 w-3.5 text-burgundy" aria-hidden="true" />
                         {stats.total === 0
                           ? 'Brak plików'
-                          : isAuthenticated
-                            ? `Pliki: ${stats.total} (dostęp: ${stats.unlocked})`
-                            : `Pliki: ${stats.total}`}
+                          : `Pliki: ${stats.unlocked}/${stats.total} odblok.`}
                       </span>
-                      {progress ? (
+                      {quizUnlocked ? (
                         <span className="inline-flex items-center gap-1 font-semibold text-sage-dark">
-                          <Trophy className="h-3.5 w-3.5" aria-hidden="true" />
-                          Quiz: rekord {progress.bestAccuracy}%
+                          {progress ? (
+                            <>
+                              <Trophy className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>Fiszki: odblokowane (rekord {progress.bestAccuracy}%)</span>
+                            </>
+                          ) : (
+                            <>
+                              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>Fiszki: odblokowane</span>
+                            </>
+                          )}
                         </span>
                       ) : (
-                        <span className="inline-flex items-center gap-1">
-                          <Sparkles className="h-3.5 w-3.5 text-sage" aria-hidden="true" />
-                          Quiz gotowy (4 pytania)
+                        <span className="inline-flex items-center gap-1 font-semibold text-burgundy-dark">
+                          <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Fiszki: zablokowane</span>
                         </span>
                       )}
                     </div>
@@ -477,7 +464,7 @@ export function CatalogPage() {
                     to={`/gramatyka/${topic.id}`}
                     className="inline-flex min-h-10 items-center justify-between gap-2 rounded-xl border border-line bg-paper px-4 py-2 text-sm font-bold text-ink transition-colors hover:border-sage hover:bg-sage-soft hover:text-sage-dark"
                   >
-                    <span>Otwórz dział i powtórki</span>
+                    <span>Otwórz dział i fiszki</span>
                     <ArrowRight className="h-4 w-4" aria-hidden="true" />
                   </Link>
                 </article>

@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { Link, useParams } from 'react-router';
 import { AlertCircle, ArrowLeft, CheckCircle2, XCircle } from 'lucide-react';
+import { GuestGate } from '../components/GuestGate';
 import { MaterialCard } from '../components/MaterialCard';
 import { QuizModule } from '../components/QuizModule';
 import { usePlatform } from '../context/PlatformContext';
@@ -9,7 +10,7 @@ import { QUIZ_BANK } from '../data/quizzes';
 
 export function GrammarDetailPage() {
   const { id } = useParams();
-  const { materials } = usePlatform();
+  const { isAuthenticated, materials } = usePlatform();
 
   const topic = GRAMMAR_TOPICS.find((g) => g.id === id);
   const linkedMaterials = topic
@@ -23,6 +24,10 @@ export function GrammarDetailPage() {
       : 'Nie znaleziono działu | Polski z Klasą';
     window.scrollTo({ top: 0 });
   }, [topic]);
+
+  if (!isAuthenticated) {
+    return <GuestGate title="Dział gramatyki wymaga zalogowania" />;
+  }
 
   if (!topic) {
     return (
@@ -45,10 +50,10 @@ export function GrammarDetailPage() {
         <ol className="flex flex-wrap items-center gap-2">
           <li>
             <Link
-              to={`/katalog?poziom=${topic.level}&kategoria=gramatyka`}
+              to="/katalog?kategoria=gramatyka"
               className="underline underline-offset-4 hover:text-ink"
             >
-              Gramatyka ({topic.level === 'lo' ? 'Szkoła średnia' : 'Szkoła podstawowa'})
+              Gramatyka (Szkoła średnia)
             </Link>
           </li>
           <li aria-hidden="true">/</li>
@@ -62,12 +67,7 @@ export function GrammarDetailPage() {
             {topic.category}
           </span>
           <span className="rounded-full bg-paper-strong px-3 py-1 text-ink">
-            {topic.level === 'lo' ? 'Szkoła średnia' : 'Szkoła podstawowa'} ·{' '}
-            {topic.scope === 'rozszerzony'
-              ? 'Rozszerzony'
-              : topic.scope === 'e8'
-                ? 'Egzamin E8'
-                : 'Podstawowy'}
+            Szkoła średnia · {topic.scope === 'rozszerzony' ? 'Rozszerzony' : 'Podstawowy'}
           </span>
         </div>
         <h1 className="font-display text-3xl font-bold text-ink sm:text-4xl">{topic.title}</h1>
@@ -76,7 +76,6 @@ export function GrammarDetailPage() {
         </p>
       </header>
 
-      {/* Najważniejsze reguły */}
       <section aria-labelledby="zasady-heading" className="space-y-4">
         <h2 id="zasady-heading" className="font-display text-2xl font-bold text-ink">
           Najważniejsze zasady w pigułce
@@ -97,9 +96,11 @@ export function GrammarDetailPage() {
         </div>
       </section>
 
-      {/* Typowe błędy */}
       <section aria-labelledby="bledy-heading" className="space-y-4">
-        <h2 id="bledy-heading" className="flex items-center gap-2 font-display text-2xl font-bold text-ink">
+        <h2
+          id="bledy-heading"
+          className="flex items-center gap-2 font-display text-2xl font-bold text-ink"
+        >
           <AlertCircle className="h-5 w-5 text-burgundy" aria-hidden="true" />
           <span>Uwaga na typowe błędy!</span>
         </h2>
@@ -131,7 +132,6 @@ export function GrammarDetailPage() {
         </div>
       </section>
 
-      {/* Materiały do pobrania */}
       <section aria-labelledby="gram-materialy-heading" className="space-y-4">
         <h2 id="gram-materialy-heading" className="font-display text-2xl font-bold text-ink">
           Materiały do pobrania ({linkedMaterials.length})
@@ -149,7 +149,6 @@ export function GrammarDetailPage() {
         )}
       </section>
 
-      {/* Moduł powtórek */}
       <QuizModule
         topicKey={`grammar:${topic.id}`}
         topicTitle={topic.title}

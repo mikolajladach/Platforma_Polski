@@ -2,9 +2,9 @@ export type UserRole = 'guest' | 'student' | 'tutor' | 'admin';
 
 export type AuthProvider = 'google' | 'site' | 'none';
 
-export type SchoolLevel = 'sp' | 'lo';
+export type SchoolLevel = 'lo';
 
-export type CurriculumScope = 'podstawowy' | 'rozszerzony' | 'e8';
+export type CurriculumScope = 'podstawowy' | 'rozszerzony';
 
 export interface UserProfile {
   id: string;
@@ -14,8 +14,17 @@ export interface UserProfile {
   authProvider: AuthProvider;
   schoolLevel?: SchoolLevel;
   classLabel?: string;
+  /** ID korepetytora prowadzącego danego ucznia */
+  assignedTutorId?: string;
   avatarInitials: string;
   createdAt: string;
+}
+
+export interface CreateStudentInput {
+  name: string;
+  email: string;
+  classLabel: string;
+  authProvider: 'google' | 'site';
 }
 
 export interface Epoch {
@@ -112,11 +121,23 @@ export interface AccessGrant {
   grantedAt: string;
 }
 
+export interface QuizAccessGrant {
+  id: string;
+  topicKey: string;
+  studentId: string;
+  grantedBy: string;
+  grantedAt: string;
+}
+
 export type AccessRequestStatus = 'pending' | 'approved' | 'rejected';
+
+export type AccessRequestResourceType = 'material' | 'quiz';
 
 export interface AccessRequest {
   id: string;
-  materialId: string;
+  resourceType: AccessRequestResourceType;
+  materialId?: string;
+  topicKey?: string;
   studentId: string;
   status: AccessRequestStatus;
   note?: string;
@@ -184,6 +205,7 @@ export interface DemoDataSnapshot {
   users: UserProfile[];
   materials: Material[];
   accessGrants: AccessGrant[];
+  quizAccessGrants: QuizAccessGrant[];
   accessRequests: AccessRequest[];
   quizProgress: QuizProgress[];
   auditLogs: AuditLogEntry[];

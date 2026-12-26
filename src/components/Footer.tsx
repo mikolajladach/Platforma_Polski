@@ -3,7 +3,7 @@ import { Link } from 'react-router';
 import { usePlatform } from '../context/PlatformContext';
 
 export function Footer() {
-  const { modeInfo } = usePlatform();
+  const { modeInfo, isAuthenticated } = usePlatform();
 
   return (
     <footer className="mt-16 border-t border-line bg-paper-strong/60">
@@ -15,23 +15,27 @@ export function Footer() {
           </p>
           <p className="leading-relaxed">
             Indywidualne korepetycje z języka polskiego dla szkoły średniej (matura podstawowa i
-            rozszerzona) oraz szkoły podstawowej (egzamin ósmoklasisty).
+            rozszerzona). Materiały i fiszki dostępne wyłącznie dla zalogowanych uczniów z
+            przyznanym dostępem.
           </p>
         </div>
 
         <div className="space-y-2">
-          <p className="font-bold text-ink">Nawigacja</p>
+          <p className="font-bold text-ink">Zespół</p>
           <ul className="space-y-1.5">
+            <li>Korepetytorzy: Oliwia, Martyna, Monika</li>
             <li>
               <Link to="/" className="underline-offset-4 hover:text-ink hover:underline">
                 Strona główna i kontakt
               </Link>
             </li>
-            <li>
-              <Link to="/katalog" className="underline-offset-4 hover:text-ink hover:underline">
-                Katalog lektur i gramatyki
-              </Link>
-            </li>
+            {isAuthenticated ? (
+              <li>
+                <Link to="/katalog" className="underline-offset-4 hover:text-ink hover:underline">
+                  Katalog lektur i gramatyki
+                </Link>
+              </li>
+            ) : null}
           </ul>
         </div>
 
@@ -39,8 +43,8 @@ export function Footer() {
           <p className="font-bold text-ink">Tryb uruchomienia</p>
           <p className="leading-relaxed">{modeInfo.label}</p>
           <p className="text-xs">
-            Gotowe do publikacji jako aplikacja statyczna oraz podpięcia Supabase (Auth Google,
-            Postgres RLS i prywatny Storage).
+            Gotowe do podpięcia Supabase (Auth Google, Postgres RLS dla materiałów i fiszek oraz
+            prywatny Storage).
           </p>
         </div>
       </div>
