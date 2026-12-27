@@ -11,7 +11,8 @@ interface GuestGateProps {
  * Materiały dydaktyczne, katalog oraz fiszki/powtórki są dostępne wyłącznie dla zalogowanych.
  */
 export function GuestGate({ title = 'Materiały i fiszki tylko dla zalogowanych' }: GuestGateProps) {
-  const { openLoginDialog, switchDemoUser } = usePlatform();
+  const { modeInfo, openLoginDialog, switchDemoUser } = usePlatform();
+  const isDemo = modeInfo.mode === 'demo';
 
   return (
     <div className="mx-auto max-w-2xl px-4 py-16">
@@ -35,22 +36,26 @@ export function GuestGate({ title = 'Materiały i fiszki tylko dla zalogowanych'
             className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-burgundy px-5 py-2.5 text-sm font-bold text-white hover:bg-burgundy-dark"
           >
             <LogIn className="h-4 w-4" aria-hidden="true" />
-            <span>Zaloguj się</span>
+            <span>{isDemo ? 'Zaloguj się' : 'Zaloguj się przez Google lub e-mail'}</span>
           </button>
-          <button
-            type="button"
-            onClick={() => void switchDemoUser('student-a')}
-            className="min-h-11 rounded-xl border border-line bg-paper px-4 py-2.5 text-sm font-semibold text-ink hover:bg-paper-strong"
-          >
-            Wypróbuj jako Uczeń A (Zuzanna)
-          </button>
-          <button
-            type="button"
-            onClick={() => void switchDemoUser('tutor-oliwia')}
-            className="min-h-11 rounded-xl border border-line bg-paper px-4 py-2.5 text-sm font-semibold text-ink hover:bg-paper-strong"
-          >
-            Wejdź jako Oliwia (Korepetytor)
-          </button>
+          {isDemo ? (
+            <>
+              <button
+                type="button"
+                onClick={() => void switchDemoUser('student-a')}
+                className="min-h-11 rounded-xl border border-line bg-paper px-4 py-2.5 text-sm font-semibold text-ink hover:bg-paper-strong"
+              >
+                Wypróbuj jako Uczeń A (Zuzanna)
+              </button>
+              <button
+                type="button"
+                onClick={() => void switchDemoUser('tutor-oliwia')}
+                className="min-h-11 rounded-xl border border-line bg-paper px-4 py-2.5 text-sm font-semibold text-ink hover:bg-paper-strong"
+              >
+                Wejdź jako Oliwia (Korepetytor)
+              </button>
+            </>
+          ) : null}
         </div>
 
         <p className="pt-2 text-xs text-ink-muted">

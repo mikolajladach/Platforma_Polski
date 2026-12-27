@@ -5,26 +5,46 @@ import { ModalDialog } from './ModalDialog';
 
 export function LoginDialog() {
   const {
+    modeInfo,
     loginDialogOpen,
     closeLoginDialog,
     signInWithGoogle,
     signInWithEmail,
+    signUpWithEmail,
     switchDemoUser,
   } = usePlatform();
-  const [email, setEmail] = useState('zuzanna.kowalska@example.com');
-  const [password, setPassword] = useState('demo1234');
+
+  const isDemo = modeInfo.mode === 'demo';
+  const [authTab, setAuthTab] = useState<'login' | 'signup'>('login');
+  const [fullName, setFullName] = useState('');
+  const [email, setEmail] = useState(isDemo ? 'zuzanna.kowalska@example.com' : '');
+  const [password, setPassword] = useState(isDemo ? 'demo1234' : '');
+  const [busy, setBusy] = useState(false);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    await signInWithEmail(email, password);
+    setBusy(true);
+    try {
+      if (!isDemo && authTab === 'signup') {
+        await signUpWithEmail(email, password, fullName);
+      } else {
+        await signInWithEmail(email, password);
+      }
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
     <ModalDialog
       open={loginDialogOpen}
       onClose={closeLoginDialog}
-      title="Zaloguj się do platformy"
-      description="Materiały i fiszki są dostępne wyłącznie dla zalogowanych uczniów z przyznanym dostępem. W trybie demo logowanie Google i konto strony łączą się z tym samym profilem."
+      title={authTab === 'signup' && !isDemo ? 'Załóż konto ucznia' : 'Zaloguj się do platformy'}
+      description={
+        isDemo
+          ? 'Materiały i fiszki są dostępne wyłącznie dla zalogowanych uczniów z przyznanym dostępem. W trybie demo logowanie Google i konto strony łączą się z tym samym profilem.'
+          : 'Zaloguj się swoim kontem Google lub adresem e-mail. Dostęp do materiałów i fiszek nadają korepetytorki po zalogowaniu.'
+      }
     >
       <div className="space-y-5">
         <button
@@ -51,18 +71,61 @@ export function LoginDialog() {
               d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
             />
           </svg>
-          <span>Kontynuuj przez Google (symulacja demo)</span>
+          <span>{isDemo ? 'Kontynuuj przez Google (symulacja demo)' : 'Kontynuuj przez Google'}</span>
         </button>
 
         <div className="relative flex items-center py-1">
           <div className="grow border-t border-line" />
           <span className="mx-3 shrink text-xs font-medium uppercase tracking-wider text-ink-muted">
-            lub konto strony
+            lub e-mail i hasło
           </span>
           <div className="grow border-t border-line" />
         </div>
 
+        {!isDemo ? (
+          <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-line bg-paper p-1" role="group" aria-label="Tryb logowania e-mail">
+            <button
+              type="button"
+              aria-pressed={authTab === 'login'}
+              onClick={() => setAuthTab('login')}
+              className={`min-h-9 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors ${
+                authTab === 'login' ? 'bg-ink text-paper' : 'text-ink-muted hover:text-ink'
+              }`}
+            >
+              Logowanie
+            </button>
+            <button
+              type="button"
+              aria-pressed={authTab === 'signup'}
+              onClick={() => setAuthTab('signup')}
+              className={`min-h-9 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors ${
+                authTab === 'signup' ? 'bg-ink text-paper' : 'text-ink-muted hover:text-ink'
+              }`}
+            >
+              Załóż konto
+            </button>
+          </div>
+        ) : null}
+
         <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3.5">
+          {!isDemo && authTab === 'signup' ? (
+            <div>
+              <label htmlFor="login-fullname" className="mb-1 block text-sm font-semibold text-ink">
+                Imię i nazwisko
+              </label>
+              <input
+                id="login-fullname"
+                type="text"
+                autoComplete="name"
+                required
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
+                placeholder="Np. Anna Kowalska"
+                className="min-h-11 w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink"
+              />
+            </div>
+          ) : null}
+
           <div>
             <label htmlFor="login-email" className="mb-1 block text-sm font-semibold text-ink">
               Adres e-mail
@@ -74,19 +137,21 @@ export function LoginDialog() {
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
+              placeholder="twoj.email@gmail.com"
               className="min-h-11 w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink"
             />
           </div>
 
           <div>
             <label htmlFor="login-password" className="mb-1 block text-sm font-semibold text-ink">
-              Hasło (w demo dowolne)
+              {isDemo ? 'Hasło (w demo dowolne)' : 'Hasło (min. 6 znaków)'}
             </label>
             <input
               id="login-password"
               type="password"
-              autoComplete="current-password"
+              autoComplete={!isDemo && authTab === 'signup' ? 'new-password' : 'current-password'}
               required
+              minLength={isDemo ? 1 : 6}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               className="min-h-11 w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink"
@@ -95,47 +160,56 @@ export function LoginDialog() {
 
           <button
             type="submit"
-            className="min-h-11 w-full rounded-xl bg-ink px-4 py-2.5 text-sm font-semibold text-paper hover:bg-ink/90"
+            disabled={busy}
+            className="min-h-11 w-full rounded-xl bg-ink px-4 py-2.5 text-sm font-semibold text-paper hover:bg-ink/90 disabled:opacity-60"
           >
-            Zaloguj się kontem strony (demo)
+            {busy
+              ? 'Przetwarzanie…'
+              : isDemo
+                ? 'Zaloguj się kontem strony (demo)'
+                : authTab === 'signup'
+                  ? 'Załóż konto'
+                  : 'Zaloguj się'}
           </button>
         </form>
 
-        <div className="rounded-xl border border-line bg-paper p-3.5 text-xs text-ink-muted">
-          <p className="mb-2 flex items-center gap-1.5 font-semibold text-ink">
-            <ShieldCheck className="h-4 w-4 text-sage" aria-hidden="true" />
-            <span>Lub przetestuj wybrane konto zespołu / ucznia:</span>
-          </p>
-          <div className="flex flex-wrap gap-1.5">
-            {[
-              { id: 'student-a', label: 'Uczeń A (Zuzanna)' },
-              { id: 'student-b', label: 'Uczeń B (Jakub)' },
-              { id: 'tutor-oliwia', label: 'Oliwia (Korepetytor)' },
-              { id: 'tutor-martyna', label: 'Martyna (Korepetytor)' },
-              { id: 'tutor-monika', label: 'Monika (Korepetytor)' },
-              { id: 'admin-mikolaj', label: 'Mikołaj (Admin)' },
-            ].map((acc) => (
-              <button
-                key={acc.id}
-                type="button"
-                onClick={() => {
-                  void switchDemoUser(acc.id);
-                  closeLoginDialog();
-                }}
-                className="min-h-8 rounded-lg border border-line bg-surface px-2.5 py-1 text-xs font-semibold text-ink hover:bg-paper-strong"
-              >
-                {acc.label}
-              </button>
-            ))}
+        {isDemo ? (
+          <div className="rounded-xl border border-line bg-paper p-3.5 text-xs text-ink-muted">
+            <p className="mb-2 flex items-center gap-1.5 font-semibold text-ink">
+              <ShieldCheck className="h-4 w-4 text-sage" aria-hidden="true" />
+              <span>Lub przetestuj wybrane konto zespołu / ucznia:</span>
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {[
+                { id: 'student-a', label: 'Uczeń A (Zuzanna)' },
+                { id: 'student-b', label: 'Uczeń B (Jakub)' },
+                { id: 'tutor-oliwia', label: 'Oliwia (Korepetytor)' },
+                { id: 'tutor-martyna', label: 'Martyna (Korepetytor)' },
+                { id: 'tutor-monika', label: 'Monika (Korepetytor)' },
+                { id: 'admin-mikolaj', label: 'Mikołaj (Admin)' },
+              ].map((acc) => (
+                <button
+                  key={acc.id}
+                  type="button"
+                  onClick={() => {
+                    void switchDemoUser(acc.id);
+                    closeLoginDialog();
+                  }}
+                  className="min-h-8 rounded-lg border border-line bg-surface px-2.5 py-1 text-xs font-semibold text-ink hover:bg-paper-strong"
+                >
+                  {acc.label}
+                </button>
+              ))}
+            </div>
           </div>
-          <p className="mt-2.5 leading-relaxed">
-            Po podpięciu Supabase przycisk Google uruchamia realne{' '}
-            <code className="rounded bg-paper-strong px-1 py-0.5 font-mono text-[11px]">
-              supabase.auth.signInWithOAuth({'{'} provider: &apos;google&apos; {'}'})
-            </code>
-            .
+        ) : (
+          <p className="rounded-xl border border-line bg-paper p-3 text-xs leading-relaxed text-ink-muted">
+            <ShieldCheck className="mr-1 inline h-4 w-4 align-text-bottom text-sage" aria-hidden="true" />
+            Sesja i uprawnienia są chronione przez serwer <strong>Supabase Auth + Postgres RLS</strong>.
+            Jeżeli korepetytor dodał wcześniej Twój adres e-mail do listy uczniów lub zespołu,
+            Twoja rola i dostępy przypną się automatycznie po pierwszym logowaniu.
           </p>
-        </div>
+        )}
       </div>
     </ModalDialog>
   );

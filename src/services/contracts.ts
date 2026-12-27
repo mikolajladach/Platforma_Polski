@@ -4,9 +4,17 @@ import type {
   AuditLogEntry,
   CreateMaterialInput,
   CreateStudentInput,
+  Epoch,
+  GrammarTopic,
   Material,
   QuizAccessGrant,
   QuizProgress,
+  QuizQuestion,
+  Reading,
+  RoleAssignmentInput,
+  UpsertGrammarInput,
+  UpsertQuizQuestionInput,
+  UpsertReadingInput,
   UserProfile,
   UserRole,
 } from '../types/domain';
@@ -23,27 +31,48 @@ export interface DownloadDescriptor {
   isTemporaryObjectUrl: boolean;
 }
 
+export interface SignUpResult {
+  user: UserProfile;
+  needsEmailConfirmation: boolean;
+}
+
 /**
  * Kontrakt oddzielający warstwę danych i autoryzacji od komponentów UI.
  * W trybie poglądowym używana jest implementacja DemoRepository (localStorage + seed),
- * a docelowo po skonfigurowaniu Supabase — SupabaseRepository (RLS + prywatny Storage).
+ * a w trybie produkcyjnym — SupabaseRepository (Auth Google + Postgres RLS + prywatny Storage).
  */
 export interface PlatformRepository {
   getModeInfo(): PlatformModeInfo;
 
   // Autoryzacja i sesja
   getCurrentUser(): Promise<UserProfile>;
+  onAuthChange(cb: () => void): () => void;
   switchDemoUser(userId: string): Promise<UserProfile>;
   signInWithGoogle(): Promise<UserProfile>;
   signInWithEmail(email: string, password: string): Promise<UserProfile>;
+  signUpWithEmail(email: string, password: string, fullName: string): Promise<SignUpResult>;
   signOut(): Promise<UserProfile>;
 
   // Użytkownicy, uczniowie korepetytora i role
   listUsers(): Promise<UserProfile[]>;
   addStudent(input: CreateStudentInput): Promise<UserProfile>;
   updateUserRole(userId: string, newRole: UserRole): Promise<UserProfile>;
+  upsertRoleAssignment(input: RoleAssignmentInput): Promise<UserProfile>;
+  deleteRoleAssignment(email: string): Promise<void>;
 
-  // Materiały edukacyjne (CRUD)
+  // Treści CMS (epoki, lektury, gramatyka, pytania do fiszek)
+  listEpochs(): Promise<Epoch[]>;
+  listReadings(): Promise<Reading[]>;
+  upsertReading(input: UpsertReadingInput): Promise<Reading>;
+  deleteReading(id: string): Promise<void>;
+  listGrammarTopics(): Promise<GrammarTopic[]>;
+  upsertGrammarTopic(input: UpsertGrammarInput): Promise<GrammarTopic>;
+  deleteGrammarTopic(id: string): Promise<void>;
+  listQuizQuestions(topicKey?: string): Promise<Record<string, QuizQuestion[]>>;
+  upsertQuizQuestion(topicKey: string, input: UpsertQuizQuestionInput): Promise<QuizQuestion>;
+  deleteQuizQuestion(id: string, topicKey?: string): Promise<void>;
+
+  // Materiały edukacyjne (CRUD + Storage)
   listMaterials(): Promise<Material[]>;
   createMaterial(input: CreateMaterialInput): Promise<Material>;
   updateMaterial(id: string, patch: Partial<CreateMaterialInput>): Promise<Material>;

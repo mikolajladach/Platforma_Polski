@@ -20,6 +20,7 @@ interface MaterialCardProps {
 
 export function MaterialCard({ material }: MaterialCardProps) {
   const {
+    modeInfo,
     currentUser,
     isAuthenticated,
     hasAccessToMaterial,
@@ -29,6 +30,7 @@ export function MaterialCard({ material }: MaterialCardProps) {
     requestAccess,
     openLoginDialog,
   } = usePlatform();
+  const isDemo = modeInfo.mode === 'demo';
 
   const [previewOpen, setPreviewOpen] = useState(false);
   const [requestOpen, setRequestOpen] = useState(false);
@@ -115,15 +117,17 @@ export function MaterialCard({ material }: MaterialCardProps) {
                 <Download className="h-4 w-4" aria-hidden="true" />
                 <span>Pobierz materiał</span>
               </button>
-              <button
-                type="button"
-                onClick={() => setPreviewOpen(true)}
-                className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-line bg-paper px-3.5 py-2 text-xs font-semibold text-ink hover:bg-paper-strong"
-              >
-                <Eye className="h-4 w-4" aria-hidden="true" />
-                <span>Podgląd notatki</span>
-              </button>
-              {currentUser.role === 'tutor' ? (
+              {material.sampleContent.trim().length > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => setPreviewOpen(true)}
+                  className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-line bg-paper px-3.5 py-2 text-xs font-semibold text-ink hover:bg-paper-strong"
+                >
+                  <Eye className="h-4 w-4" aria-hidden="true" />
+                  <span>Podgląd notatki</span>
+                </button>
+              ) : null}
+              {currentUser.role === 'tutor' || currentUser.role === 'admin' ? (
                 <Link
                   to="/korepetytor"
                   className="ml-auto text-xs font-semibold text-burgundy underline underline-offset-4 hover:text-burgundy-dark"
@@ -134,8 +138,14 @@ export function MaterialCard({ material }: MaterialCardProps) {
             </>
           ) : existingRequest?.status === 'pending' ? (
             <p className="text-xs font-medium text-ink-muted">
-              Twoja prośba czeka na akceptację korepetytora. Przełącz się na konto{' '}
-              <strong>Korepetytor</strong> w górnym pasku, aby ją zatwierdzić.
+              {isDemo ? (
+                <>
+                  Twoja prośba czeka na akceptację korepetytora. Przełącz się na konto{' '}
+                  <strong>Korepetytor</strong> w górnym pasku, aby ją zatwierdzić.
+                </>
+              ) : (
+                'Twoja prośba została przekazana do korepetytorki. Gdy odblokuje plik, pojawi się tutaj przycisk pobierania.'
+              )}
             </p>
           ) : (
             <button

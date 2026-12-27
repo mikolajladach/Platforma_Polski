@@ -1,23 +1,37 @@
-import { useEffect } from 'react';
-import { Link, useParams } from 'react-router';
-import { ArrowLeft, BookOpen, GraduationCap, Users } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router';
+import { ArrowLeft, BookOpen, Edit3, GraduationCap, Sparkles, Trash2, Users } from 'lucide-react';
+import { QuizEditorDialog, ReadingEditorDialog } from '../components/ContentEditors';
 import { GuestGate } from '../components/GuestGate';
 import { MaterialCard } from '../components/MaterialCard';
+import { ModalDialog } from '../components/ModalDialog';
 import { QuizModule } from '../components/QuizModule';
 import { usePlatform } from '../context/PlatformContext';
-import { EPOCHS, READINGS } from '../data/epochsAndReadings';
-import { QUIZ_BANK } from '../data/quizzes';
 
 export function ReadingDetailPage() {
   const { id } = useParams();
-  const { isAuthenticated, materials } = usePlatform();
+  const navigate = useNavigate();
+  const {
+    isAuthenticated,
+    canAccessTutorPanel,
+    epochs,
+    readings,
+    quizQuestionsByTopic,
+    materials,
+    deleteReading,
+  } = usePlatform();
 
-  const reading = READINGS.find((r) => r.id === id);
-  const epoch = reading ? EPOCHS.find((e) => e.id === reading.epochId) : undefined;
+  const [editOpen, setEditOpen] = useState(false);
+  const [quizEditOpen, setQuizEditOpen] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+
+  const reading = readings.find((r) => r.id === id);
+  const epoch = reading ? epochs.find((e) => e.id === reading.epochId) : undefined;
   const linkedMaterials = reading
     ? materials.filter((m) => m.targetType === 'reading' && m.targetId === reading.id)
     : [];
-  const questions = reading ? (QUIZ_BANK[`reading:${reading.id}`] ?? []) : [];
+  const topicKey = reading ? `reading:${reading.id}` : '';
+  const questions = reading ? (quizQuestionsByTopic[topicKey] ?? []) : [];
 
   useEffect(() => {
     document.title = reading
@@ -70,20 +84,51 @@ export function ReadingDetailPage() {
       </nav>
 
       <header className="space-y-4 rounded-3xl border border-line bg-surface p-6 shadow-xs sm:p-8">
-        <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
-          <span className="rounded-full bg-paper-strong px-3 py-1 text-ink">Szkoła średnia</span>
-          <span
-            className={`rounded-full px-3 py-1 ${
-              reading.scope === 'rozszerzony'
-                ? 'bg-burgundy-soft text-burgundy-dark'
-                : 'bg-amber-soft text-amber-950'
-            }`}
-          >
-            Zakres: {reading.scope === 'rozszerzony' ? 'Rozszerzony' : 'Podstawowy'}
-          </span>
-          <span className="rounded-full border border-line px-3 py-1 text-ink-muted">
-            {reading.genre}
-          </span>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
+            <span className="rounded-full bg-paper-strong px-3 py-1 text-ink">Szkoła średnia</span>
+            <span
+              className={`rounded-full px-3 py-1 ${
+                reading.scope === 'rozszerzony'
+                  ? 'bg-burgundy-soft text-burgundy-dark'
+                  : 'bg-amber-soft text-amber-950'
+              }`}
+            >
+              Zakres: {reading.scope === 'rozszerzony' ? 'Rozszerzony' : 'Podstawowy'}
+            </span>
+            <span className="rounded-full border border-line px-3 py-1 text-ink-muted">
+              {reading.genre}
+            </span>
+          </div>
+
+          {canAccessTutorPanel ? (
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => setEditOpen(true)}
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-line bg-paper px-3 py-1.5 text-xs font-bold text-ink hover:bg-paper-strong"
+              >
+                <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Edytuj lekturę</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setQuizEditOpen(true)}
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-sage/50 bg-sage-soft px-3 py-1.5 text-xs font-bold text-sage-dark hover:bg-sage hover:text-white"
+              >
+                <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Edytuj fiszki ({questions.length})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setDeleteOpen(true)}
+                className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-burgundy/40 bg-burgundy-soft px-3 py-1.5 text-xs font-bold text-burgundy-dark hover:bg-burgundy hover:text-white"
+              >
+                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Usuń</span>
+              </button>
+            </div>
+          ) : null}
         </div>
 
         <div>
@@ -184,11 +229,41 @@ export function ReadingDetailPage() {
         )}
       </section>
 
-      <QuizModule
-        topicKey={`reading:${reading.id}`}
+      <QuizModule topicKey={topicKey} topicTitle={reading.title} questions={questions} />
+
+      <ReadingEditorDialog open={editOpen} onClose={() => setEditOpen(false)} reading={reading} />
+      <QuizEditorDialog
+        open={quizEditOpen}
+        onClose={() => setQuizEditOpen(false)}
+        topicKey={topicKey}
         topicTitle={reading.title}
-        questions={questions}
       />
+      <ModalDialog
+        open={deleteOpen}
+        onClose={() => setDeleteOpen(false)}
+        title="Usunąć tę lekturę?"
+        description={`Lektura „${reading.title}” oraz powiązane z nią fiszki zostaną trwale usunięte.`}
+      >
+        <div className="flex justify-end gap-2">
+          <button
+            type="button"
+            autoFocus
+            onClick={() => setDeleteOpen(false)}
+            className="min-h-10 rounded-lg border border-line bg-surface px-4 py-2 text-sm font-semibold text-ink"
+          >
+            Anuluj
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              void deleteReading(reading.id).then(() => navigate('/katalog'));
+            }}
+            className="min-h-10 rounded-lg bg-burgundy px-4 py-2 text-sm font-bold text-white hover:bg-burgundy-dark"
+          >
+            Usuń lekturę
+          </button>
+        </div>
+      </ModalDialog>
     </div>
   );
 }

@@ -15,7 +15,8 @@ import {
 import { usePlatform } from '../context/PlatformContext';
 
 export function LandingPage() {
-  const { isAuthenticated, openLoginDialog, switchDemoUser } = usePlatform();
+  const { modeInfo, isAuthenticated, openLoginDialog, switchDemoUser } = usePlatform();
+  const isDemo = modeInfo.mode === 'demo';
   const [senderName, setSenderName] = useState('');
   const [senderEmail, setSenderEmail] = useState('');
   const [senderLevel, setSenderLevel] = useState<'lo-p' | 'lo-r' | 'lo-biezacy'>('lo-p');
@@ -71,13 +72,15 @@ export function LandingPage() {
                     <span>Zaloguj się</span>
                     <ArrowRight className="h-4 w-4" aria-hidden="true" />
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => void switchDemoUser('student-a')}
-                    className="inline-flex min-h-12 items-center gap-2 rounded-xl border border-line bg-surface px-5 py-3 text-sm font-semibold text-ink hover:bg-paper-strong"
-                  >
-                    <span>Podgląd jako Uczeń A (Zuzanna)</span>
-                  </button>
+                  {isDemo ? (
+                    <button
+                      type="button"
+                      onClick={() => void switchDemoUser('student-a')}
+                      className="inline-flex min-h-12 items-center gap-2 rounded-xl border border-line bg-surface px-5 py-3 text-sm font-semibold text-ink hover:bg-paper-strong"
+                    >
+                      <span>Podgląd jako Uczeń A (Zuzanna)</span>
+                    </button>
+                  ) : null}
                 </>
               )}
               <a
@@ -352,8 +355,9 @@ export function LandingPage() {
                   Dziękujemy za wiadomość!
                 </h3>
                 <p className="text-sm leading-relaxed text-ink">
-                  W wersji poglądowej formularz nie wysyła prawdziwego e-maila — po podpięciu
-                  Supabase Edge Function wiadomość trafi bezpośrednio do korepetytorek.
+                  {isDemo
+                    ? 'W wersji poglądowej formularz nie wysyła prawdziwego e-maila — po podpięciu Supabase Edge Function wiadomość trafi bezpośrednio do korepetytorek.'
+                    : 'Formularz kontaktowy nie ma jeszcze skonfigurowanej wysyłki e-mail — w pilnych sprawach napisz bezpośrednio do wybranej korepetytorki powyżej.'}
                 </p>
                 <button
                   type="button"
@@ -433,7 +437,7 @@ export function LandingPage() {
                   type="submit"
                   className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-burgundy px-6 py-3 text-sm font-bold text-white hover:bg-burgundy-dark sm:w-auto"
                 >
-                  <span>Wyślij zapytanie (demo)</span>
+                  <span>{isDemo ? 'Wyślij zapytanie (demo)' : 'Wyślij zapytanie'}</span>
                   <ArrowRight className="h-4 w-4" aria-hidden="true" />
                 </button>
               </form>

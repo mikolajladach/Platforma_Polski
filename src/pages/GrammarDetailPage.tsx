@@ -1,22 +1,35 @@
-import { useEffect } from 'react';
-import { Link, useParams } from 'react-router';
-import { AlertCircle, ArrowLeft, CheckCircle2, XCircle } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router';
+import { AlertCircle, ArrowLeft, CheckCircle2, Edit3, Sparkles, Trash2, XCircle } from 'lucide-react';
+import { GrammarEditorDialog, QuizEditorDialog } from '../components/ContentEditors';
 import { GuestGate } from '../components/GuestGate';
 import { MaterialCard } from '../components/MaterialCard';
+import { ModalDialog } from '../components/ModalDialog';
 import { QuizModule } from '../components/QuizModule';
 import { usePlatform } from '../context/PlatformContext';
-import { GRAMMAR_TOPICS } from '../data/grammarTopics';
-import { QUIZ_BANK } from '../data/quizzes';
 
 export function GrammarDetailPage() {
   const { id } = useParams();
-  const { isAuthenticated, materials } = usePlatform();
+  const navigate = useNavigate();
+  const {
+    isAuthenticated,
+    canAccessTutorPanel,
+    grammarTopics,
+    quizQuestionsByTopic,
+    materials,
+    deleteGrammarTopic,
+  } = usePlatform();
 
-  const topic = GRAMMAR_TOPICS.find((g) => g.id === id);
+  const [editOpen, setEditOpen] = useState(false);
+  const [quizEditOpen, setQuizEditOpen] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+
+  const topic = grammarTopics.find((g) => g.id === id);
   const linkedMaterials = topic
     ? materials.filter((m) => m.targetType === 'grammar' && m.targetId === topic.id)
     : [];
-  const questions = topic ? (QUIZ_BANK[`grammar:${topic.id}`] ?? []) : [];
+  const topicKey = topic ? `grammar:${topic.id}` : '';
+  const questions = topic ? (quizQuestionsByTopic[topicKey] ?? []) : [];
 
   useEffect(() => {
     document.title = topic
@@ -62,13 +75,44 @@ export function GrammarDetailPage() {
       </nav>
 
       <header className="space-y-3 rounded-3xl border border-line bg-surface p-6 shadow-xs sm:p-8">
-        <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
-          <span className="rounded-full bg-sage-soft px-3 py-1 text-sage-dark">
-            {topic.category}
-          </span>
-          <span className="rounded-full bg-paper-strong px-3 py-1 text-ink">
-            Szkoła średnia · {topic.scope === 'rozszerzony' ? 'Rozszerzony' : 'Podstawowy'}
-          </span>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
+            <span className="rounded-full bg-sage-soft px-3 py-1 text-sage-dark">
+              {topic.category}
+            </span>
+            <span className="rounded-full bg-paper-strong px-3 py-1 text-ink">
+              Szkoła średnia · {topic.scope === 'rozszerzony' ? 'Rozszerzony' : 'Podstawowy'}
+            </span>
+          </div>
+
+          {canAccessTutorPanel ? (
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => setEditOpen(true)}
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-line bg-paper px-3 py-1.5 text-xs font-bold text-ink hover:bg-paper-strong"
+              >
+                <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Edytuj dział</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setQuizEditOpen(true)}
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-sage/50 bg-sage-soft px-3 py-1.5 text-xs font-bold text-sage-dark hover:bg-sage hover:text-white"
+              >
+                <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Edytuj fiszki ({questions.length})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setDeleteOpen(true)}
+                className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-burgundy/40 bg-burgundy-soft px-3 py-1.5 text-xs font-bold text-burgundy-dark hover:bg-burgundy hover:text-white"
+              >
+                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Usuń</span>
+              </button>
+            </div>
+          ) : null}
         </div>
         <h1 className="font-display text-3xl font-bold text-ink sm:text-4xl">{topic.title}</h1>
         <p className="max-w-3xl text-sm leading-relaxed text-ink-muted sm:text-base">
@@ -149,11 +193,43 @@ export function GrammarDetailPage() {
         )}
       </section>
 
-      <QuizModule
-        topicKey={`grammar:${topic.id}`}
+      <QuizModule topicKey={topicKey} topicTitle={topic.title} questions={questions} />
+
+      <GrammarEditorDialog open={editOpen} onClose={() => setEditOpen(false)} topic={topic} />
+      <QuizEditorDialog
+        open={quizEditOpen}
+        onClose={() => setQuizEditOpen(false)}
+        topicKey={topicKey}
         topicTitle={topic.title}
-        questions={questions}
       />
+      <ModalDialog
+        open={deleteOpen}
+        onClose={() => setDeleteOpen(false)}
+        title="Usunąć ten dział gramatyki?"
+        description={`Dział „${topic.title}” oraz powiązane z nim fiszki zostaną trwale usunięte.`}
+      >
+        <div className="flex justify-end gap-2">
+          <button
+            type="button"
+            autoFocus
+            onClick={() => setDeleteOpen(false)}
+            className="min-h-10 rounded-lg border border-line bg-surface px-4 py-2 text-sm font-semibold text-ink"
+          >
+            Anuluj
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              void deleteGrammarTopic(topic.id).then(() =>
+                navigate('/katalog?kategoria=gramatyka'),
+              );
+            }}
+            className="min-h-10 rounded-lg bg-burgundy px-4 py-2 text-sm font-bold text-white hover:bg-burgundy-dark"
+          >
+            Usuń dział
+          </button>
+        </div>
+      </ModalDialog>
     </div>
   );
 }

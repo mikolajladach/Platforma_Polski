@@ -1,3 +1,6 @@
+import { EPOCHS, READINGS } from '../data/epochsAndReadings';
+import { GRAMMAR_TOPICS } from '../data/grammarTopics';
+import { QUIZ_BANK } from '../data/quizzes';
 import {
   GUEST_USER,
   SEED_ACCESS_GRANTS,
@@ -16,13 +19,26 @@ import type {
   CreateMaterialInput,
   CreateStudentInput,
   DemoDataSnapshot,
+  Epoch,
+  GrammarTopic,
   Material,
   QuizAccessGrant,
   QuizProgress,
+  QuizQuestion,
+  Reading,
+  RoleAssignmentInput,
+  UpsertGrammarInput,
+  UpsertQuizQuestionInput,
+  UpsertReadingInput,
   UserProfile,
   UserRole,
 } from '../types/domain';
-import type { DownloadDescriptor, PlatformModeInfo, PlatformRepository } from './contracts';
+import type {
+  DownloadDescriptor,
+  PlatformModeInfo,
+  PlatformRepository,
+  SignUpResult,
+} from './contracts';
 
 const STORAGE_KEY = 'platforma_polski_demo_v2';
 const SNAPSHOT_VERSION = 2;
@@ -32,6 +48,10 @@ function createSeedSnapshot(): DemoDataSnapshot {
     version: SNAPSHOT_VERSION,
     currentUserId: GUEST_USER.id,
     users: structuredClone(SEED_USERS),
+    epochs: structuredClone(EPOCHS),
+    readings: structuredClone(READINGS),
+    grammarTopics: structuredClone(GRAMMAR_TOPICS),
+    quizBank: structuredClone(QUIZ_BANK),
     materials: structuredClone(SEED_MATERIALS),
     accessGrants: structuredClone(SEED_ACCESS_GRANTS),
     quizAccessGrants: structuredClone(SEED_QUIZ_ACCESS_GRANTS),
@@ -134,6 +154,34 @@ export class DemoRepository implements PlatformRepository {
 
   async getCurrentUser(): Promise<UserProfile> {
     return this.getActor(this.load());
+  }
+
+  onAuthChange(_cb: () => void): () => void {
+    return () => {};
+  }
+
+  async signUpWithEmail(email: string, _password: string, fullName: string): Promise<SignUpResult> {
+    const snapshot = this.load();
+    const cleanEmail = email.trim().toLowerCase();
+    const cleanName = fullName.trim() || cleanEmail.split('@')[0];
+    let existing = snapshot.users.find((u) => u.email.toLowerCase() === cleanEmail);
+    if (!existing) {
+      existing = {
+        id: makeId('student'),
+        name: cleanName,
+        email: cleanEmail,
+        role: 'student',
+        authProvider: 'site',
+        schoolLevel: 'lo',
+        classLabel: 'LO — matura podstawowa',
+        avatarInitials: buildInitials(cleanName),
+        createdAt: new Date().toISOString(),
+      };
+      snapshot.users = [...snapshot.users, existing];
+    }
+    snapshot.currentUserId = existing.id;
+    this.save(snapshot);
+    return { user: existing, needsEmailConfirmation: false };
   }
 
   async switchDemoUser(userId: string): Promise<UserProfile> {
@@ -257,6 +305,146 @@ export class DemoRepository implements PlatformRepository {
     );
     this.save(snapshot);
     return target;
+  }
+
+  async upsertRoleAssignment(input: RoleAssignmentInput): Promise<UserProfile> {
+    const snapshot = this.load();
+    const actor = this.getActor(snapshot);
+    this.assertRole(actor, ['admin'], 'Tylko administrator może zarządzać kontami zespołu.');
+    const cleanEmail = input.email.trim().toLowerCase();
+    const existing = snapshot.users.find((u) => u.email.toLowerCase() === cleanEmail);
+    if (existing) {
+      existing.name = input.name.trim() || existing.name;
+      existing.role = input.role;
+      existing.classLabel = input.role === 'student' ? input.classLabel : undefined;
+      existing.assignedTutorId =
+        input.role === 'student' && input.assignedTutorEmail
+          ? snapshot.users.find((t) => t.email.toLowerCase() === input.assignedTutorEmail?.toLowerCase())?.id
+          : undefined;
+      this.save(snapshot);
+      return existing;
+    }
+    const created: UserProfile = {
+      id: makeId(input.role),
+      name: input.name.trim(),
+      email: cleanEmail,
+      role: input.role,
+      authProvider: input.authProvider ?? 'google',
+      schoolLevel: input.role === 'student' ? 'lo' : undefined,
+      classLabel: input.role === 'student' ? input.classLabel ?? 'LO — matura podstawowa' : undefined,
+      avatarInitials: buildInitials(input.name.trim()),
+      createdAt: new Date().toISOString(),
+    };
+    snapshot.users = [...snapshot.users, created];
+    this.save(snapshot);
+    return created;
+  }
+
+  async deleteRoleAssignment(email: string): Promise<void> {
+    const snapshot = this.load();
+    const actor = this.getActor(snapshot);
+    this.assertRole(actor, ['admin'], 'Tylko administrator może usuwać konta.');
+    snapshot.users = snapshot.users.filter((u) => u.email.toLowerCase() !== email.trim().toLowerCase());
+    this.save(snapshot);
+  }
+
+  async listEpochs(): Promise<Epoch[]> {
+    const snapshot = this.load();
+    return snapshot.epochs ?? structuredClone(EPOCHS);
+  }
+
+  async listReadings(): Promise<Reading[]> {
+    const snapshot = this.load();
+    return snapshot.readings ?? structuredClone(READINGS);
+  }
+
+  async upsertReading(input: UpsertReadingInput): Promise<Reading> {
+    const snapshot = this.load();
+    const actor = this.getActor(snapshot);
+    this.assertRole(actor, ['tutor', 'admin'], 'Brak uprawnień do edycji lektur.');
+    const list = snapshot.readings ?? structuredClone(READINGS);
+    const id = input.id?.trim() || makeId('lo');
+    const saved: Reading = { ...input, id, level: 'lo' };
+    const idx = list.findIndex((r) => r.id === id);
+    snapshot.readings = idx >= 0 ? list.map((r, i) => (i === idx ? saved : r)) : [saved, ...list];
+    this.pushLog(snapshot, actor, 'material', idx >= 0 ? 'Zaktualizowano lekturę' : 'Dodano lekturę', saved.title);
+    this.save(snapshot);
+    return saved;
+  }
+
+  async deleteReading(id: string): Promise<void> {
+    const snapshot = this.load();
+    const actor = this.getActor(snapshot);
+    this.assertRole(actor, ['tutor', 'admin'], 'Brak uprawnień do usuwania lektur.');
+    const list = snapshot.readings ?? structuredClone(READINGS);
+    snapshot.readings = list.filter((r) => r.id !== id);
+    this.save(snapshot);
+  }
+
+  async listGrammarTopics(): Promise<GrammarTopic[]> {
+    const snapshot = this.load();
+    return snapshot.grammarTopics ?? structuredClone(GRAMMAR_TOPICS);
+  }
+
+  async upsertGrammarTopic(input: UpsertGrammarInput): Promise<GrammarTopic> {
+    const snapshot = this.load();
+    const actor = this.getActor(snapshot);
+    this.assertRole(actor, ['tutor', 'admin'], 'Brak uprawnień do edycji gramatyki.');
+    const list = snapshot.grammarTopics ?? structuredClone(GRAMMAR_TOPICS);
+    const id = input.id?.trim() || makeId('lo-gram');
+    const saved: GrammarTopic = { ...input, id, level: 'lo' };
+    const idx = list.findIndex((g) => g.id === id);
+    snapshot.grammarTopics = idx >= 0 ? list.map((g, i) => (i === idx ? saved : g)) : [saved, ...list];
+    this.pushLog(snapshot, actor, 'material', idx >= 0 ? 'Zaktualizowano dział' : 'Dodano dział', saved.title);
+    this.save(snapshot);
+    return saved;
+  }
+
+  async deleteGrammarTopic(id: string): Promise<void> {
+    const snapshot = this.load();
+    const actor = this.getActor(snapshot);
+    this.assertRole(actor, ['tutor', 'admin'], 'Brak uprawnień do usuwania działów.');
+    const list = snapshot.grammarTopics ?? structuredClone(GRAMMAR_TOPICS);
+    snapshot.grammarTopics = list.filter((g) => g.id !== id);
+    this.save(snapshot);
+  }
+
+  async listQuizQuestions(topicKey?: string): Promise<Record<string, QuizQuestion[]>> {
+    const snapshot = this.load();
+    const bank = snapshot.quizBank ?? structuredClone(QUIZ_BANK);
+    if (!topicKey) return bank;
+    return { [topicKey]: bank[topicKey] ?? [] };
+  }
+
+  async upsertQuizQuestion(topicKey: string, input: UpsertQuizQuestionInput): Promise<QuizQuestion> {
+    const snapshot = this.load();
+    const actor = this.getActor(snapshot);
+    this.assertRole(actor, ['tutor', 'admin'], 'Brak uprawnień do edycji fiszek.');
+    const bank = snapshot.quizBank ?? structuredClone(QUIZ_BANK);
+    const id = input.id?.trim() || makeId('q');
+    const saved = { ...input, id } as QuizQuestion;
+    const list = bank[topicKey] ?? [];
+    const idx = list.findIndex((q) => q.id === id);
+    bank[topicKey] = idx >= 0 ? list.map((q, i) => (i === idx ? saved : q)) : [...list, saved];
+    snapshot.quizBank = bank;
+    this.save(snapshot);
+    return saved;
+  }
+
+  async deleteQuizQuestion(id: string, topicKey?: string): Promise<void> {
+    const snapshot = this.load();
+    const actor = this.getActor(snapshot);
+    this.assertRole(actor, ['tutor', 'admin'], 'Brak uprawnień do usuwania pytań.');
+    const bank = snapshot.quizBank ?? structuredClone(QUIZ_BANK);
+    if (topicKey && bank[topicKey]) {
+      bank[topicKey] = bank[topicKey].filter((q) => q.id !== id);
+    } else {
+      for (const k of Object.keys(bank)) {
+        bank[k] = bank[k].filter((q) => q.id !== id);
+      }
+    }
+    snapshot.quizBank = bank;
+    this.save(snapshot);
   }
 
   async listMaterials(): Promise<Material[]> {

@@ -43,8 +43,9 @@ export function Footer() {
           <p className="font-bold text-ink">Tryb uruchomienia</p>
           <p className="leading-relaxed">{modeInfo.label}</p>
           <p className="text-xs">
-            Gotowe do podpięcia Supabase (Auth Google, Postgres RLS dla materiałów i fiszek oraz
-            prywatny Storage).
+            {modeInfo.mode === 'supabase'
+              ? 'Dane, uprawnienia (RLS) oraz prywatne pliki PDF są obsługiwane przez Supabase.'
+              : 'Wersja poglądowa z danymi lokalnymi i możliwością podpięcia Supabase.'}
           </p>
         </div>
       </div>

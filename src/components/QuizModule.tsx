@@ -32,6 +32,7 @@ const QUESTION_TYPE_LABELS: Record<QuizQuestion['type'], string> = {
 
 export function QuizModule({ topicKey, topicTitle, questions }: QuizModuleProps) {
   const {
+    modeInfo,
     isAuthenticated,
     hasAccessToQuiz,
     getStudentRequestForQuiz,
@@ -40,6 +41,7 @@ export function QuizModule({ topicKey, topicTitle, questions }: QuizModuleProps)
     saveQuizResult,
     openLoginDialog,
   } = usePlatform();
+  const isDemo = modeInfo.mode === 'demo';
 
   const saved = getQuizProgressForTopic(topicKey);
   const unlocked = hasAccessToQuiz(topicKey);
@@ -154,7 +156,9 @@ export function QuizModule({ topicKey, topicTitle, questions }: QuizModuleProps)
               </button>
             ) : (
               <p className="max-w-xs text-xs font-medium text-ink-muted">
-                Przełącz się na konto korepetytora w pasku u góry, aby zatwierdzić prośbę.
+                {isDemo
+                  ? 'Przełącz się na konto korepetytora w pasku u góry, aby zatwierdzić prośbę.'
+                  : 'Twoja prośba czeka na akceptację korepetytorki. Gdy odblokuje zestaw, pojawi się tutaj przycisk startu.'}
               </p>
             )}
           </div>

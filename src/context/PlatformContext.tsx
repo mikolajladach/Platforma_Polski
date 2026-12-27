@@ -16,9 +16,17 @@ import type {
   AuditLogEntry,
   CreateMaterialInput,
   CreateStudentInput,
+  Epoch,
+  GrammarTopic,
   Material,
   QuizAccessGrant,
   QuizProgress,
+  QuizQuestion,
+  Reading,
+  RoleAssignmentInput,
+  UpsertGrammarInput,
+  UpsertQuizQuestionInput,
+  UpsertReadingInput,
   UserProfile,
   UserRole,
 } from '../types/domain';
@@ -37,6 +45,10 @@ interface PlatformContextValue {
   tutors: UserProfile[];
   students: UserProfile[];
   myStudents: UserProfile[];
+  epochs: Epoch[];
+  readings: Reading[];
+  grammarTopics: GrammarTopic[];
+  quizQuestionsByTopic: Record<string, QuizQuestion[]>;
   materials: Material[];
   accessGrants: AccessGrant[];
   quizAccessGrants: QuizAccessGrant[];
@@ -64,9 +76,25 @@ interface PlatformContextValue {
   switchDemoUser: (userId: string) => Promise<void>;
   signInWithGoogle: () => Promise<void>;
   signInWithEmail: (email: string, password: string) => Promise<void>;
+  signUpWithEmail: (email: string, password: string, fullName: string) => Promise<void>;
   signOut: () => Promise<void>;
   addStudent: (input: CreateStudentInput) => Promise<UserProfile | undefined>;
   updateUserRole: (userId: string, newRole: UserRole) => Promise<void>;
+  upsertTeamMember: (input: RoleAssignmentInput) => Promise<UserProfile | undefined>;
+  removeTeamMember: (email: string) => Promise<void>;
+
+  // CMS treści
+  saveReading: (input: UpsertReadingInput) => Promise<Reading | undefined>;
+  deleteReading: (id: string) => Promise<void>;
+  saveGrammarTopic: (input: UpsertGrammarInput) => Promise<GrammarTopic | undefined>;
+  deleteGrammarTopic: (id: string) => Promise<void>;
+  saveQuizQuestion: (
+    topicKey: string,
+    input: UpsertQuizQuestionInput,
+  ) => Promise<QuizQuestion | undefined>;
+  deleteQuizQuestion: (id: string, topicKey?: string) => Promise<void>;
+
+  // Pliki i uprawnienia
   createMaterial: (input: CreateMaterialInput) => Promise<Material | undefined>;
   updateMaterial: (id: string, patch: Partial<CreateMaterialInput>) => Promise<Material | undefined>;
   deleteMaterial: (id: string) => Promise<void>;
@@ -88,6 +116,12 @@ export function PlatformProvider({ children }: { children: ReactNode }) {
   const [isReady, setIsReady] = useState(false);
   const [currentUser, setCurrentUser] = useState<UserProfile>(GUEST_USER);
   const [users, setUsers] = useState<UserProfile[]>([]);
+  const [epochs, setEpochs] = useState<Epoch[]>([]);
+  const [readings, setReadings] = useState<Reading[]>([]);
+  const [grammarTopics, setGrammarTopics] = useState<GrammarTopic[]>([]);
+  const [quizQuestionsByTopic, setQuizQuestionsByTopic] = useState<Record<string, QuizQuestion[]>>(
+    {},
+  );
   const [materials, setMaterials] = useState<Material[]>([]);
   const [accessGrants, setAccessGrants] = useState<AccessGrant[]>([]);
   const [quizAccessGrants, setQuizAccessGrants] = useState<QuizAccessGrant[]>([]);
@@ -106,24 +140,59 @@ export function PlatformProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!toast) return;
-    const timer = window.setTimeout(() => setToast(null), 4200);
+    const timer = window.setTimeout(() => setToast(null), 4600);
     return () => window.clearTimeout(timer);
   }, [toast]);
 
   const refreshState = useCallback(async () => {
     const user = await platformRepository.getCurrentUser();
-    const [allUsers, allMaterials, allGrants, allQuizGrants, allRequests, allProgress] =
-      await Promise.all([
-        platformRepository.listUsers().catch(() => [user]),
-        platformRepository.listMaterials().catch(() => []),
-        platformRepository.listAccessGrants().catch(() => []),
-        platformRepository.listQuizAccessGrants().catch(() => []),
-        platformRepository.listAccessRequests().catch(() => []),
-        platformRepository.listQuizProgress().catch(() => []),
-      ]);
-
     setCurrentUser(user);
+
+    if (user.role === 'guest') {
+      setUsers([GUEST_USER]);
+      setEpochs([]);
+      setReadings([]);
+      setGrammarTopics([]);
+      setQuizQuestionsByTopic({});
+      setMaterials([]);
+      setAccessGrants([]);
+      setQuizAccessGrants([]);
+      setAccessRequests([]);
+      setQuizProgress([]);
+      setAuditLogs([]);
+      setIsReady(true);
+      return;
+    }
+
+    const [
+      allUsers,
+      allEpochs,
+      allReadings,
+      allGrammar,
+      allQuizBank,
+      allMaterials,
+      allGrants,
+      allQuizGrants,
+      allRequests,
+      allProgress,
+    ] = await Promise.all([
+      platformRepository.listUsers().catch(() => [user]),
+      platformRepository.listEpochs().catch(() => []),
+      platformRepository.listReadings().catch(() => []),
+      platformRepository.listGrammarTopics().catch(() => []),
+      platformRepository.listQuizQuestions().catch(() => ({})),
+      platformRepository.listMaterials().catch(() => []),
+      platformRepository.listAccessGrants().catch(() => []),
+      platformRepository.listQuizAccessGrants().catch(() => []),
+      platformRepository.listAccessRequests().catch(() => []),
+      platformRepository.listQuizProgress().catch(() => []),
+    ]);
+
     setUsers(allUsers);
+    setEpochs(allEpochs);
+    setReadings(allReadings);
+    setGrammarTopics(allGrammar);
+    setQuizQuestionsByTopic(allQuizBank);
     setMaterials(allMaterials);
     setAccessGrants(allGrants);
     setQuizAccessGrants(allQuizGrants);
@@ -142,6 +211,10 @@ export function PlatformProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     void refreshState();
+    const unsubscribe = platformRepository.onAuthChange(() => {
+      void refreshState();
+    });
+    return () => unsubscribe();
   }, [refreshState]);
 
   const runAction = useCallback(
@@ -161,8 +234,10 @@ export function PlatformProvider({ children }: { children: ReactNode }) {
   );
 
   const isAuthenticated = currentUser.role !== 'guest';
-  const canAccessTutorPanel = currentUser.role === 'tutor';
+  const canAccessTutorPanel = currentUser.role === 'tutor' || currentUser.role === 'admin';
   const canAccessAdminPanel = currentUser.role === 'admin';
+
+  const progressUserKey = currentUser.authUserId ?? currentUser.id;
 
   const tutors = useMemo(() => users.filter((u) => u.role === 'tutor'), [users]);
   const students = useMemo(() => users.filter((u) => u.role === 'student'), [users]);
@@ -222,16 +297,16 @@ export function PlatformProvider({ children }: { children: ReactNode }) {
 
   const getQuizProgressForTopic = useCallback(
     (topicKey: string) =>
-      quizProgress.find((p) => p.userId === currentUser.id && p.topicKey === topicKey),
-    [currentUser.id, quizProgress],
+      quizProgress.find((p) => p.userId === progressUserKey && p.topicKey === topicKey),
+    [progressUserKey, quizProgress],
   );
 
   const totalXpForCurrentUser = useMemo(
     () =>
       quizProgress
-        .filter((p) => p.userId === currentUser.id)
+        .filter((p) => p.userId === progressUserKey)
         .reduce((acc, item) => acc + item.xpEarned, 0),
-    [currentUser.id, quizProgress],
+    [progressUserKey, quizProgress],
   );
 
   const switchDemoUser = useCallback(
@@ -245,31 +320,60 @@ export function PlatformProvider({ children }: { children: ReactNode }) {
   );
 
   const signInWithGoogle = useCallback(async () => {
-    const user = await runAction(
-      () => platformRepository.signInWithGoogle(),
-      'Zalogowano przez Google (tryb demo) — połączono z profilem ucznia.',
-    );
-    if (user) setLoginDialogOpen(false);
-  }, [runAction]);
+    try {
+      await platformRepository.signInWithGoogle();
+      if (modeInfo.mode === 'demo') {
+        await refreshState();
+        setLoginDialogOpen(false);
+        showToast('Zalogowano przez Google (tryb demo).', 'success');
+      }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Nie udało się zalogować przez Google.';
+      showToast(message, 'error');
+    }
+  }, [modeInfo.mode, refreshState, showToast]);
 
   const signInWithEmail = useCallback(
     async (email: string, password: string) => {
       const user = await runAction(
         () => platformRepository.signInWithEmail(email, password),
-        'Zalogowano kontem strony (tryb demo).',
+        modeInfo.mode === 'supabase' ? 'Zalogowano pomyślnie.' : 'Zalogowano kontem strony (tryb demo).',
       );
       if (user) setLoginDialogOpen(false);
     },
-    [runAction],
+    [modeInfo.mode, runAction],
+  );
+
+  const signUpWithEmail = useCallback(
+    async (email: string, password: string, fullName: string) => {
+      try {
+        const result = await platformRepository.signUpWithEmail(email, password, fullName);
+        if (result.needsEmailConfirmation) {
+          showToast(
+            'Konto utworzone! Sprawdź skrzynkę e-mail i kliknij link potwierdzający.',
+            'success',
+          );
+          setLoginDialogOpen(false);
+        } else {
+          await refreshState();
+          setLoginDialogOpen(false);
+          showToast('Konto zostało utworzone i zalogowane.', 'success');
+        }
+      } catch (err) {
+        const message = err instanceof Error ? err.message : 'Nie udało się utworzyć konta.';
+        showToast(message, 'error');
+      }
+    },
+    [refreshState, showToast],
   );
 
   const signOut = useCallback(async () => {
-    await runAction(() => platformRepository.signOut(), 'Wylogowano. Widok przełączono na Gościa.');
+    await runAction(() => platformRepository.signOut(), 'Wylogowano pomyślnie.');
   }, [runAction]);
 
   const addStudent = useCallback(
     (input: CreateStudentInput) =>
-      runAction(() => platformRepository.addStudent(input), 'Dodano nowego ucznia do listy.'),
+      runAction(() => platformRepository.addStudent(input), 'Dodano ucznia do listy.'),
     [runAction],
   );
 
@@ -278,6 +382,76 @@ export function PlatformProvider({ children }: { children: ReactNode }) {
       await runAction(
         () => platformRepository.updateUserRole(userId, newRole),
         'Rola użytkownika została zaktualizowana.',
+      );
+    },
+    [runAction],
+  );
+
+  const upsertTeamMember = useCallback(
+    (input: RoleAssignmentInput) =>
+      runAction(
+        () => platformRepository.upsertRoleAssignment(input),
+        'Zapisano konto i uprawnienia.',
+      ),
+    [runAction],
+  );
+
+  const removeTeamMember = useCallback(
+    async (email: string) => {
+      await runAction(
+        () => platformRepository.deleteRoleAssignment(email),
+        'Usunięto wpis z listy kont.',
+      );
+    },
+    [runAction],
+  );
+
+  const saveReading = useCallback(
+    (input: UpsertReadingInput) =>
+      runAction(
+        () => platformRepository.upsertReading(input),
+        input.id ? 'Zapisano zmiany w lekturze.' : 'Dodano nową lekturę.',
+      ),
+    [runAction],
+  );
+
+  const deleteReading = useCallback(
+    async (id: string) => {
+      await runAction(() => platformRepository.deleteReading(id), 'Usunięto lekturę.');
+    },
+    [runAction],
+  );
+
+  const saveGrammarTopic = useCallback(
+    (input: UpsertGrammarInput) =>
+      runAction(
+        () => platformRepository.upsertGrammarTopic(input),
+        input.id ? 'Zapisano zmiany w dziale gramatyki.' : 'Dodano nowy dział gramatyki.',
+      ),
+    [runAction],
+  );
+
+  const deleteGrammarTopic = useCallback(
+    async (id: string) => {
+      await runAction(() => platformRepository.deleteGrammarTopic(id), 'Usunięto dział gramatyki.');
+    },
+    [runAction],
+  );
+
+  const saveQuizQuestion = useCallback(
+    (topicKey: string, input: UpsertQuizQuestionInput) =>
+      runAction(
+        () => platformRepository.upsertQuizQuestion(topicKey, input),
+        input.id ? 'Zapisano pytanie w fiszkach.' : 'Dodano pytanie do fiszek.',
+      ),
+    [runAction],
+  );
+
+  const deleteQuizQuestion = useCallback(
+    async (id: string, topicKey?: string) => {
+      await runAction(
+        () => platformRepository.deleteQuizQuestion(id, topicKey),
+        'Usunięto pytanie z fiszek.',
       );
     },
     [runAction],
@@ -309,6 +483,10 @@ export function PlatformProvider({ children }: { children: ReactNode }) {
       const anchor = document.createElement('a');
       anchor.href = descriptor.url;
       anchor.download = descriptor.fileName;
+      if (!descriptor.isTemporaryObjectUrl) {
+        anchor.target = '_blank';
+        anchor.rel = 'noopener noreferrer';
+      }
       document.body.appendChild(anchor);
       anchor.click();
       anchor.remove();
@@ -412,6 +590,10 @@ export function PlatformProvider({ children }: { children: ReactNode }) {
     tutors,
     students,
     myStudents,
+    epochs,
+    readings,
+    grammarTopics,
+    quizQuestionsByTopic,
     materials,
     accessGrants,
     quizAccessGrants,
@@ -435,9 +617,18 @@ export function PlatformProvider({ children }: { children: ReactNode }) {
     switchDemoUser,
     signInWithGoogle,
     signInWithEmail,
+    signUpWithEmail,
     signOut,
     addStudent,
     updateUserRole,
+    upsertTeamMember,
+    removeTeamMember,
+    saveReading,
+    deleteReading,
+    saveGrammarTopic,
+    deleteGrammarTopic,
+    saveQuizQuestion,
+    deleteQuizQuestion,
     createMaterial,
     updateMaterial,
     deleteMaterial,

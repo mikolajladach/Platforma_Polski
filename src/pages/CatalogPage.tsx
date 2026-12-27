@@ -4,17 +4,18 @@ import {
   ArrowRight,
   BookOpen,
   ChevronDown,
+  Edit3,
   FileText,
   Lock,
+  Plus,
   Search,
   Sparkles,
   Trophy,
 } from 'lucide-react';
+import { GrammarEditorDialog, ReadingEditorDialog } from '../components/ContentEditors';
 import { GuestGate } from '../components/GuestGate';
 import { usePlatform } from '../context/PlatformContext';
-import { EPOCHS, READINGS } from '../data/epochsAndReadings';
-import { GRAMMAR_TOPICS } from '../data/grammarTopics';
-import type { CurriculumScope } from '../types/domain';
+import type { CurriculumScope, GrammarTopic, Reading } from '../types/domain';
 
 type CategoryTab = 'epoki' | 'gramatyka';
 
@@ -35,8 +36,17 @@ export function CatalogPage() {
   const [scopeFilter, setScopeFilter] = useState<'all' | CurriculumScope>(initialScope);
   const [query, setQuery] = useState('');
 
+  const [readingEditorOpen, setReadingEditorOpen] = useState(false);
+  const [editingReading, setEditingReading] = useState<Reading | null>(null);
+  const [grammarEditorOpen, setGrammarEditorOpen] = useState(false);
+  const [editingGrammar, setEditingGrammar] = useState<GrammarTopic | null>(null);
+
   const {
     isAuthenticated,
+    canAccessTutorPanel,
+    epochs,
+    readings,
+    grammarTopics,
     materials,
     getQuizProgressForTopic,
     hasAccessToMaterial,
@@ -58,13 +68,13 @@ export function CatalogPage() {
     }
   }, [searchParams]);
 
-  const sortedEpochs = useMemo(() => [...EPOCHS].sort((a, b) => a.order - b.order), []);
+  const sortedEpochs = useMemo(() => [...epochs].sort((a, b) => a.order - b.order), [epochs]);
   const normalizedQuery = query.trim().toLowerCase();
 
   const filteredReadingsByEpoch = useMemo(() => {
-    const map = new Map<string, typeof READINGS>();
+    const map = new Map<string, Reading[]>();
     for (const epoch of sortedEpochs) {
-      const items = READINGS.filter((r) => {
+      const items = readings.filter((r) => {
         if (r.epochId !== epoch.id) return false;
         if (scopeFilter !== 'all' && r.scope !== scopeFilter) return false;
         if (!normalizedQuery) return true;
@@ -77,11 +87,11 @@ export function CatalogPage() {
       if (items.length > 0) map.set(epoch.id, items);
     }
     return map;
-  }, [sortedEpochs, normalizedQuery, scopeFilter]);
+  }, [sortedEpochs, readings, normalizedQuery, scopeFilter]);
 
   const filteredGrammar = useMemo(
     () =>
-      GRAMMAR_TOPICS.filter((g) => {
+      grammarTopics.filter((g) => {
         if (scopeFilter !== 'all' && g.scope !== scopeFilter) return false;
         if (!normalizedQuery) return true;
         return (
@@ -90,7 +100,7 @@ export function CatalogPage() {
           g.shortSummary.toLowerCase().includes(normalizedQuery)
         );
       }),
-    [normalizedQuery, scopeFilter],
+    [grammarTopics, normalizedQuery, scopeFilter],
   );
 
   // Gość nie ma dostępu do katalogu materiałów i fiszek
@@ -124,17 +134,46 @@ export function CatalogPage() {
 
   return (
     <div className="mx-auto max-w-7xl space-y-8 px-4 py-8 sm:py-10">
-      <div className="space-y-3">
-        <p className="text-xs font-bold uppercase tracking-wider text-burgundy">
-          Szkoła średnia · Liceum i Technikum
-        </p>
-        <h1 className="font-display text-3xl font-bold text-ink sm:text-4xl">
-          Katalog epok, lektur i gramatyki
-        </h1>
-        <p className="max-w-3xl text-sm leading-relaxed text-ink-muted sm:text-base">
-          Rozwiń krótkie streszczenie przy lekturze lub przejdź do podstrony, aby pobrać udostępnione
-          materiały i ćwiczyć na fiszkach odblokowanych przez swoją korepetytorkę.
-        </p>
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div className="space-y-3">
+          <p className="text-xs font-bold uppercase tracking-wider text-burgundy">
+            Szkoła średnia · Liceum i Technikum
+          </p>
+          <h1 className="font-display text-3xl font-bold text-ink sm:text-4xl">
+            Katalog epok, lektur i gramatyki
+          </h1>
+          <p className="max-w-3xl text-sm leading-relaxed text-ink-muted sm:text-base">
+            Rozwiń krótkie streszczenie przy lekturze lub przejdź do podstrony, aby pobrać
+            udostępnione materiały i ćwiczyć na fiszkach odblokowanych przez swoją korepetytorkę.
+          </p>
+        </div>
+
+        {canAccessTutorPanel ? (
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setEditingReading(null);
+                setReadingEditorOpen(true);
+              }}
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-burgundy px-4 py-2 text-sm font-bold text-white hover:bg-burgundy-dark"
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              <span>Dodaj lekturę</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setEditingGrammar(null);
+                setGrammarEditorOpen(true);
+              }}
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-sage px-4 py-2 text-sm font-bold text-white hover:bg-sage-dark"
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              <span>Dodaj dział gramatyki</span>
+            </button>
+          </div>
+        ) : null}
       </div>
 
       {/* Filtry kategorii, zakresu i wyszukiwarka */}
@@ -356,13 +395,28 @@ export function CatalogPage() {
                             </div>
                           </div>
 
-                          <Link
-                            to={`/lektura/${reading.id}`}
-                            className="inline-flex min-h-10 items-center justify-between gap-2 rounded-xl border border-line bg-paper px-4 py-2 text-sm font-bold text-ink transition-colors hover:border-burgundy hover:bg-burgundy-soft hover:text-burgundy-dark"
-                          >
-                            <span>Otwórz podstronę lektury</span>
-                            <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                          </Link>
+                          <div className="flex items-center gap-2">
+                            <Link
+                              to={`/lektura/${reading.id}`}
+                              className="inline-flex min-h-10 grow items-center justify-between gap-2 rounded-xl border border-line bg-paper px-4 py-2 text-sm font-bold text-ink transition-colors hover:border-burgundy hover:bg-burgundy-soft hover:text-burgundy-dark"
+                            >
+                              <span>Otwórz podstronę lektury</span>
+                              <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                            </Link>
+                            {canAccessTutorPanel ? (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingReading(reading);
+                                  setReadingEditorOpen(true);
+                                }}
+                                aria-label={`Edytuj lekturę ${reading.title}`}
+                                className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-line bg-surface text-ink hover:bg-paper-strong"
+                              >
+                                <Edit3 className="h-4 w-4" aria-hidden="true" />
+                              </button>
+                            ) : null}
+                          </div>
                         </article>
                       );
                     })}
@@ -460,19 +514,45 @@ export function CatalogPage() {
                     </div>
                   </div>
 
-                  <Link
-                    to={`/gramatyka/${topic.id}`}
-                    className="inline-flex min-h-10 items-center justify-between gap-2 rounded-xl border border-line bg-paper px-4 py-2 text-sm font-bold text-ink transition-colors hover:border-sage hover:bg-sage-soft hover:text-sage-dark"
-                  >
-                    <span>Otwórz dział i fiszki</span>
-                    <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                  </Link>
+                  <div className="flex items-center gap-2">
+                    <Link
+                      to={`/gramatyka/${topic.id}`}
+                      className="inline-flex min-h-10 grow items-center justify-between gap-2 rounded-xl border border-line bg-paper px-4 py-2 text-sm font-bold text-ink transition-colors hover:border-sage hover:bg-sage-soft hover:text-sage-dark"
+                    >
+                      <span>Otwórz dział i fiszki</span>
+                      <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                    </Link>
+                    {canAccessTutorPanel ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingGrammar(topic);
+                          setGrammarEditorOpen(true);
+                        }}
+                        aria-label={`Edytuj dział ${topic.title}`}
+                        className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-line bg-surface text-ink hover:bg-paper-strong"
+                      >
+                        <Edit3 className="h-4 w-4" aria-hidden="true" />
+                      </button>
+                    ) : null}
+                  </div>
                 </article>
               );
             })
           )}
         </section>
       )}
+
+      <ReadingEditorDialog
+        open={readingEditorOpen}
+        onClose={() => setReadingEditorOpen(false)}
+        reading={editingReading}
+      />
+      <GrammarEditorDialog
+        open={grammarEditorOpen}
+        onClose={() => setGrammarEditorOpen(false)}
+        topic={editingGrammar}
+      />
     </div>
   );
 }

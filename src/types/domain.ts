@@ -7,14 +7,17 @@ export type SchoolLevel = 'lo';
 export type CurriculumScope = 'podstawowy' | 'rozszerzony';
 
 export interface UserProfile {
+  /** W trybie demo: lokalne ID (np. "student-a"); w trybie Supabase: e-mail lowercase */
   id: string;
+  /** Prawdziwe UUID z auth.users / public.profiles (tylko gdy użytkownik zalogował się w Supabase) */
+  authUserId?: string;
   name: string;
   email: string;
   role: UserRole;
   authProvider: AuthProvider;
   schoolLevel?: SchoolLevel;
   classLabel?: string;
-  /** ID korepetytora prowadzącego danego ucznia */
+  /** ID korepetytora prowadzącego danego ucznia (w trybie Supabase: e-mail lowercase) */
   assignedTutorId?: string;
   avatarInitials: string;
   createdAt: string;
@@ -25,6 +28,15 @@ export interface CreateStudentInput {
   email: string;
   classLabel: string;
   authProvider: 'google' | 'site';
+}
+
+export interface RoleAssignmentInput {
+  email: string;
+  name: string;
+  role: Exclude<UserRole, 'guest'>;
+  classLabel?: string;
+  assignedTutorEmail?: string | null;
+  authProvider?: 'google' | 'site';
 }
 
 export interface Epoch {
@@ -46,6 +58,20 @@ export interface Reading {
   id: string;
   epochId: string;
   level: SchoolLevel;
+  scope: CurriculumScope;
+  title: string;
+  author: string;
+  genre: string;
+  shortSummary: string;
+  fullSummary: string;
+  motifs: string[];
+  characters: ReadingCharacter[];
+  examContexts: string[];
+}
+
+export interface UpsertReadingInput {
+  id?: string;
+  epochId: string;
   scope: CurriculumScope;
   title: string;
   author: string;
@@ -80,6 +106,16 @@ export interface GrammarTopic {
   commonMistakes: GrammarMistake[];
 }
 
+export interface UpsertGrammarInput {
+  id?: string;
+  scope: CurriculumScope;
+  title: string;
+  category: string;
+  shortSummary: string;
+  rules: GrammarRule[];
+  commonMistakes: GrammarMistake[];
+}
+
 export type MaterialFileType = 'PDF' | 'DOCX' | 'NOTATKA';
 
 export type MaterialTargetType = 'reading' | 'grammar';
@@ -91,6 +127,7 @@ export interface Material {
   fileName: string;
   fileType: MaterialFileType;
   fileSizeLabel: string;
+  storagePath?: string | null;
   level: SchoolLevel;
   scope: CurriculumScope;
   targetType: MaterialTargetType;
@@ -111,6 +148,8 @@ export interface CreateMaterialInput {
   targetType: MaterialTargetType;
   targetId: string;
   sampleContent: string;
+  /** Prawdziwy plik do wysłania do prywatnego bucketu Supabase Storage */
+  file?: File;
 }
 
 export interface AccessGrant {
@@ -177,6 +216,11 @@ export interface ErrorFixQuestion {
 
 export type QuizQuestion = ChoiceQuestion | ClozeQuestion | ErrorFixQuestion;
 
+export type UpsertQuizQuestionInput =
+  | (Omit<ChoiceQuestion, 'id'> & { id?: string })
+  | (Omit<ClozeQuestion, 'id'> & { id?: string })
+  | (Omit<ErrorFixQuestion, 'id'> & { id?: string });
+
 export interface QuizProgress {
   userId: string;
   topicKey: string;
@@ -203,6 +247,10 @@ export interface DemoDataSnapshot {
   version: number;
   currentUserId: string;
   users: UserProfile[];
+  epochs?: Epoch[];
+  readings?: Reading[];
+  grammarTopics?: GrammarTopic[];
+  quizBank?: Record<string, QuizQuestion[]>;
   materials: Material[];
   accessGrants: AccessGrant[];
   quizAccessGrants: QuizAccessGrant[];
